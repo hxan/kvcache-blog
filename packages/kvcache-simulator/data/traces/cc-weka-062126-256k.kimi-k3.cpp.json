@@ -1,0 +1,515 @@
+{
+  "metadata": {
+    "modelId": "kimi-k3",
+    "modelLabel": "Kimi K3",
+    "precision": "bf16_fp16",
+    "precisionLabel": "BF16 / FP16",
+    "indexerPrecision": null,
+    "indexerPrecisionLabel": null,
+    "includeDraftKvCache": false,
+    "blockSize": 64,
+    "bytesPerToken": 27648.0,
+    "bytesPerBlock": 1769472.0,
+    "estimateTokens": 100946,
+    "requestCount": 68266,
+    "eventCount": 107675451,
+    "rawUniqueBlocks": 4117410,
+    "uniqueBlocks": 4117410,
+    "backend": "cpp",
+    "warmupFraction": 0.5,
+    "warmupRequests": 34133,
+    "measurementWindow": "last_50_percent_requests",
+    "underfilledBudgetPolicy": "omit_budget_and_larger_points",
+    "speedupBaseline": "1.0x equals no-cache prefill throughput where every prefill input token is computed.",
+    "totalMeasuredTokens": 3753860480,
+    "averageInputTokens": 100946.72112032345,
+    "parseErrors": 0,
+    "skippedRecords": 0
+  },
+  "hitRateCeiling": 0.9663526162805071,
+  "ceiling": {
+    "policy": "ceiling",
+    "cacheBlocks": 4117410,
+    "warmupRequests": 34133,
+    "measurementStartRequest": 34133,
+    "measurementMode": "fixed_window",
+    "hitTokens": 3627552896,
+    "totalTokens": 3753860480,
+    "hitRate": 0.9663526162805071
+  },
+  "points": [
+    {
+      "gib": 1.0,
+      "cacheBlocks": 606,
+      "results": {
+        "fifo": {
+          "policy": "fifo",
+          "cacheBlocks": 606,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 54712832,
+          "totalTokens": 3753860480,
+          "hitRate": 0.014575084047875962,
+          "idealPrefillSpeedup": 1.0147906591480829
+        },
+        "lru": {
+          "policy": "lru",
+          "cacheBlocks": 606,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 1085722432,
+          "totalTokens": 3753860480,
+          "hitRate": 0.28922823258471236,
+          "idealPrefillSpeedup": 1.4069213858007996
+        },
+        "optimal": {
+          "policy": "optimal",
+          "cacheBlocks": 606,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 1128278464,
+          "totalTokens": 3753860480,
+          "hitRate": 0.30056483718862137,
+          "idealPrefillSpeedup": 1.4297250884277843
+        }
+      }
+    },
+    {
+      "gib": 2.0,
+      "cacheBlocks": 1213,
+      "results": {
+        "fifo": {
+          "policy": "fifo",
+          "cacheBlocks": 1213,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 387901248,
+          "totalTokens": 3753860480,
+          "hitRate": 0.10333395448943271,
+          "idealPrefillSpeedup": 1.115242408259804
+        },
+        "lru": {
+          "policy": "lru",
+          "cacheBlocks": 1213,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 1878951040,
+          "totalTokens": 3753860480,
+          "hitRate": 0.5005383258143894,
+          "idealPrefillSpeedup": 2.0021556241137706
+        },
+        "optimal": {
+          "policy": "optimal",
+          "cacheBlocks": 1213,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 1981400704,
+          "totalTokens": 3753860480,
+          "hitRate": 0.5278301403466119,
+          "idealPrefillSpeedup": 2.117881901089754
+        }
+      }
+    },
+    {
+      "gib": 4.0,
+      "cacheBlocks": 2427,
+      "results": {
+        "fifo": {
+          "policy": "fifo",
+          "cacheBlocks": 2427,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 1553185152,
+          "totalTokens": 3753860480,
+          "hitRate": 0.4137567606135431,
+          "idealPrefillSpeedup": 1.7057766005908526
+        },
+        "lru": {
+          "policy": "lru",
+          "cacheBlocks": 2427,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 2845721024,
+          "totalTokens": 3753860480,
+          "hitRate": 0.7580785272019487,
+          "idealPrefillSpeedup": 4.133572718593564
+        },
+        "optimal": {
+          "policy": "optimal",
+          "cacheBlocks": 2427,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3014357312,
+          "totalTokens": 3753860480,
+          "hitRate": 0.8030019570679409,
+          "idealPrefillSpeedup": 5.076192560678793
+        }
+      }
+    },
+    {
+      "gib": 8.0,
+      "cacheBlocks": 4854,
+      "results": {
+        "fifo": {
+          "policy": "fifo",
+          "cacheBlocks": 4854,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3201457600,
+          "totalTokens": 3753860480,
+          "hitRate": 0.8528440566869443,
+          "idealPrefillSpeedup": 6.795512145048917
+        },
+        "lru": {
+          "policy": "lru",
+          "cacheBlocks": 4854,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3443644160,
+          "totalTokens": 3753860480,
+          "hitRate": 0.917360721941376,
+          "idealPrefillSpeedup": 12.100783350147411
+        },
+        "optimal": {
+          "policy": "optimal",
+          "cacheBlocks": 4854,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3540409216,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9431381999578204,
+          "idealPrefillSpeedup": 17.586499183251483
+        }
+      }
+    },
+    {
+      "gib": 16.0,
+      "cacheBlocks": 9709,
+      "results": {
+        "fifo": {
+          "policy": "fifo",
+          "cacheBlocks": 9709,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3544528640,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9442355833107574,
+          "idealPrefillSpeedup": 17.9325824489958
+        },
+        "lru": {
+          "policy": "lru",
+          "cacheBlocks": 9709,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3617012096,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9635446269968989,
+          "idealPrefillSpeedup": 27.430798744397286
+        },
+        "optimal": {
+          "policy": "optimal",
+          "cacheBlocks": 9709,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3624142336,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9654440689282091,
+          "idealPrefillSpeedup": 28.938592275880882
+        }
+      }
+    },
+    {
+      "gib": 32.0,
+      "cacheBlocks": 19418,
+      "results": {
+        "fifo": {
+          "policy": "fifo",
+          "cacheBlocks": 19418,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3613693376,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9626605451250015,
+          "idealPrefillSpeedup": 26.781322955777117
+        },
+        "lru": {
+          "policy": "lru",
+          "cacheBlocks": 19418,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3626446656,
+          "totalTokens": 3753860480,
+          "hitRate": 0.966057922323208,
+          "idealPrefillSpeedup": 29.46195602762857
+        },
+        "optimal": {
+          "policy": "optimal",
+          "cacheBlocks": 19418,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        }
+      }
+    },
+    {
+      "gib": 64.0,
+      "cacheBlocks": 38836,
+      "results": {
+        "fifo": {
+          "policy": "fifo",
+          "cacheBlocks": 38836,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3625130816,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9657073925134266,
+          "idealPrefillSpeedup": 29.160803837723083
+        },
+        "lru": {
+          "policy": "lru",
+          "cacheBlocks": 38836,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627251584,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9662723490458548,
+          "idealPrefillSpeedup": 29.649263192374733
+        },
+        "optimal": {
+          "policy": "optimal",
+          "cacheBlocks": 38836,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        }
+      }
+    },
+    {
+      "gib": 128.0,
+      "cacheBlocks": 77672,
+      "results": {
+        "fifo": {
+          "policy": "fifo",
+          "cacheBlocks": 77672,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3626397760,
+          "totalTokens": 3753860480,
+          "hitRate": 0.966044896799148,
+          "idealPrefillSpeedup": 29.450654120671523
+        },
+        "lru": {
+          "policy": "lru",
+          "cacheBlocks": 77672,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627471424,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663309127567788,
+          "idealPrefillSpeedup": 29.700834857093948
+        },
+        "optimal": {
+          "policy": "optimal",
+          "cacheBlocks": 77672,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        }
+      }
+    },
+    {
+      "gib": 256.0,
+      "cacheBlocks": 155344,
+      "results": {
+        "fifo": {
+          "policy": "fifo",
+          "cacheBlocks": 155344,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        },
+        "lru": {
+          "policy": "lru",
+          "cacheBlocks": 155344,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        },
+        "optimal": {
+          "policy": "optimal",
+          "cacheBlocks": 155344,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        }
+      }
+    },
+    {
+      "gib": 512.0,
+      "cacheBlocks": 310689,
+      "results": {
+        "fifo": {
+          "policy": "fifo",
+          "cacheBlocks": 310689,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        },
+        "lru": {
+          "policy": "lru",
+          "cacheBlocks": 310689,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        },
+        "optimal": {
+          "policy": "optimal",
+          "cacheBlocks": 310689,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        }
+      }
+    },
+    {
+      "gib": 1024.0,
+      "cacheBlocks": 621378,
+      "results": {
+        "fifo": {
+          "policy": "fifo",
+          "cacheBlocks": 621378,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        },
+        "lru": {
+          "policy": "lru",
+          "cacheBlocks": 621378,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        },
+        "optimal": {
+          "policy": "optimal",
+          "cacheBlocks": 621378,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        }
+      }
+    },
+    {
+      "gib": 2048.0,
+      "cacheBlocks": 1242756,
+      "results": {
+        "fifo": {
+          "policy": "fifo",
+          "cacheBlocks": 1242756,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        },
+        "lru": {
+          "policy": "lru",
+          "cacheBlocks": 1242756,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        },
+        "optimal": {
+          "policy": "optimal",
+          "cacheBlocks": 1242756,
+          "warmupRequests": 34133,
+          "measurementStartRequest": 34133,
+          "measurementMode": "fixed_window",
+          "hitTokens": 3627552896,
+          "totalTokens": 3753860480,
+          "hitRate": 0.9663526162805071,
+          "idealPrefillSpeedup": 29.719992744061997
+        }
+      }
+    }
+  ],
+  "policies": [
+    "fifo",
+    "lru",
+    "optimal"
+  ]
+}

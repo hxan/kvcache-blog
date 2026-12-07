@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HiCache 两层缓存模拟报告</title>
+<style>
+:root{--bg:#faf8f4;--panel:#fff;--ink:#26241f;--muted:#6f6a5f;--line:#e6e1d6;--soft:#f2eee5;
+--host:#2c6fb7;--l3:#c4501b;--kvonly:#8a7f6a;--waste:#d9a020;--miss:#cfc7b4;--ok:#2f8f5b;--bad:#c0392b;
+--mono:ui-monospace,"Cascadia Code",Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:30px 24px 90px}
+h1{font-size:26px;margin:0 0 6px}
+h2{font-size:19px;margin:38px 0 4px}
+p{margin:.5em 0}
+.sub{color:var(--muted);margin:0 0 10px}
+code{font-family:var(--mono);font-size:.88em;background:var(--soft);padding:1px 6px;border-radius:4px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:14px 0}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+.kpi .l{font-size:12.5px;color:var(--muted)}
+.kpi .v{font:700 24px var(--mono);margin-top:2px}
+.kpi .n{font-size:12.5px;color:var(--muted);line-height:1.5}
+.tag{display:inline-block;font-size:12px;padding:0 9px;border-radius:99px;background:var(--soft);border:1px solid var(--line);color:var(--muted);margin:2px 4px 2px 0}
+.ctl{display:flex;gap:14px 22px;flex-wrap:wrap;align-items:center;margin:6px 0 10px;font-size:14px;color:var(--muted)}
+.ctl label{display:flex;gap:8px;align-items:center}
+select,input[type=range]{font:inherit;accent-color:var(--l3)}
+select{padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:#fff;padding:3px 13px;color:var(--muted);cursor:pointer;font:inherit;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}.seg button.on{background:var(--ink);color:#fff}
+.legend{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin:6px 0 0}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-2px}
+.legend i.ln{height:3px;border-radius:0;vertical-align:3px;width:18px}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:var(--mono);fill:#6f6a5f}
+.tip{position:fixed;pointer-events:none;background:#26241f;color:#fff;font-size:12.5px;padding:7px 11px;border-radius:7px;line-height:1.6;z-index:9;display:none;max-width:340px}
+.callout{border-left:4px solid var(--waste);background:#fdf6e3;padding:8px 16px;border-radius:0 8px 8px 0;margin:12px 0;font-size:14px}
+.callout.bad{border-color:var(--bad);background:#fdeeeb}
+.callout.ok{border-color:var(--ok);background:#e9f6ee}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:5px 10px;border-bottom:1px solid var(--line);text-align:right;font-family:var(--mono)}
+th{color:var(--muted);font-weight:600;background:var(--soft);font-family:inherit}
+th:first-child,td:first-child{text-align:left}
+tr.sel td{background:#fff6ef}
+footer{color:var(--muted);font-size:12.5px;margin-top:40px;border-top:1px solid var(--line);padding-top:12px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="title"></h1>
+<p class="sub" id="subtitle"></p>
+<div id="tags"></div>
+
+<div class="grid" id="kpis"></div>
+<div id="verdict"></div>
+
+<h2>1 · 命中率随 3FS 大小的变化</h2>
+<p class="sub" id="s1sub"></p><div class="card">  <div class="ctl"><span class="seg" id="y1"><button data-v="rate" class="on">占比</button><button data-v="tok">token 数</button></span></div>
+  <div id="c1"></div>
+  <div class="legend"><span><i style="background:var(--gpu,#1b9e77)"></i>GPU 显存里就有</span><span><i style="background:var(--host)"></i>主机内存里就有</span><span><i style="background:var(--l3)"></i>从 3FS 里翻出来的</span><span><i class="ln" style="background:var(--kvonly);border-top:2px dashed var(--kvonly);height:0"></i>假装没有状态(普通模拟器)</span><span><i class="ln" style="background:var(--ok)"></i>缓存无限大的上限</span></div>
+</div>
+
+<h2>2 · 没复用的那部分去哪了</h2>
+<p class="sub" id="s2sub"></p>
+<div class="card">
+  <div id="c2"></div>
+  <div class="legend" id="c2leg"></div>
+</div>
+
+<h2>3 · 3FS 实际要读多少数据</h2>
+<p class="sub" id="s3sub"></p>
+<div class="card">
+  <div id="c3"></div>
+  <div class="legend" id="c3leg"></div>
+  <div id="c3note" class="sub"></div>
+</div>
+
+<h2>4 · 随请求推进的时间线</h2>
+<p class="sub" id="s4sub"></p>
+<div class="card">
+  <div class="ctl">
+    <label>3FS 大小 <select id="tlsel"></select></label>
+    <label>每个点是连续 <input type="range" id="tlwin" min="5" max="120" value="25"><output id="tlwino"></output> 个请求的平均</label>
+  </div>
+  <div id="c4a"></div>
+  <div class="legend" id="c4aleg"></div>
+  <div id="c4b" style="margin-top:14px"></div>
+  <div class="legend" id="c4bleg"></div>
+</div>
+
+<h2>5 · 换个设置会怎样</h2>
+<p class="sub">同一份日志、同样的主机和 GPU 容量,只改一个开关,对比命中率。</p>
+<div class="card">
+  <div class="ctl"><span class="seg" id="y5"><button data-v="policy" class="on">写入策略</button><button data-v="level">检查点级别</button><button data-v="plain" id="y5plain">含状态 vs 假装普通 KV</button></span></div>
+  <div id="c5"></div>
+  <div class="legend" id="c5leg"></div>
+  <div id="c5note" class="sub"></div>
+</div>
+
+<div id="s6sec"><h2>6 · 并发数对比</h2>
+<p class="sub" id="s6sub"></p>
+<div class="card">
+  <div class="row" id="c6cfg" style="font-size:13px;color:var(--muted);margin-bottom:8px"></div>
+  <div class="ctl"><span class="seg" id="y6"><button data-v="hit" class="on">命中率</button><button data-v="gpu">其中 GPU 直接命中</button><button data-v="read">3FS 读量</button></span></div>
+  <div id="c6"></div>
+  <div class="legend" id="c6leg"></div>
+  <div id="c6note" class="sub"></div>
+  <div id="c6tbl" style="margin-top:12px;overflow:auto"></div>
+</div>
+</div>
+
+<h2>数据表</h2>
+<div class="card" style="overflow:auto"><div id="tbl"></div></div>
+
+<footer id="foot"></footer>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+/*__DATA__*/
+"use strict";
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const M=DATA.meta, SC=DATA.scan;
+const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const pct=x=>(x*100).toFixed(1)+"%", fmt=n=>Number(n).toLocaleString("en-US");
+const bytes=b=>{for(const[u,d] of [["TiB",2**40],["GiB",2**30],["MiB",2**20],["KiB",1024]]) if(b>=d) return (b/d).toFixed(b/d>=100?0:2)+" "+u; return Math.round(b)+" B"};
+const C={host:"#2c6fb7",l3:"#c4501b",kv:"#8a7f6a",waste:"#d9a020",miss:"#cfc7b4",ok:"#2f8f5b",pg:"#8a5a9e",st:"#d85a7f",ink:"#26241f",gpu:"#1b9e77"};
+const tip=$("#tip");
+function showTip(ev,html){tip.innerHTML=html;tip.style.display="block";const w=tip.offsetWidth;let x=ev.clientX+14,y=ev.clientY+14;if(x+w>innerWidth-8)x=ev.clientX-w-14;tip.style.left=x+"px";tip.style.top=y+"px"}
+function hideTip(){tip.style.display="none"}
+
+/* ---------- axes helper ---------- */
+function frame(W,H,m){return{W,H,L:m.l,R:W-m.r,T:m.t,B:H-m.b,iw:W-m.l-m.r,ih:H-m.t-m.b}}
+function logX(f,vals){const a=Math.log2(Math.min(...vals)),b=Math.log2(Math.max(...vals));const sp=b>a?b-a:1;return v=>f.L+(vals.length===1?.5:(Math.log2(v)-a)/sp)*f.iw}
+function yAxis(f,max,fmtT,n=5){let s="";for(let i=0;i<=n;i++){const v=max*i/n,y=f.B-f.ih*i/n;s+=`<line x1="${f.L}" x2="${f.R}" y1="${y}" y2="${y}" stroke="#eee6d6"/><text x="${f.L-8}" y="${y+4}" font-size="11" text-anchor="end">${fmtT(v)}</text>`}return s}
+
+/* ---------- header / KPI ---------- */
+const HASGPU=(M.gpuGib||0)>0;
+const stateWord=M.hasState?"线性注意力状态":"状态";     // 没有线性注意力的模型根本不创建状态
+(function(){
+  $("#title").textContent=`${M.modelLabel} · 主机内存 + 3FS 两层缓存模拟`;
+  $("#subtitle").textContent=`日志 ${M.trace} · ${fmt(M.requests)} 个请求 · ${fmt(M.uniquePages)} 个不同页 · 每页 ${M.blockSize} token`;
+  const tags=[`写入策略 ${M.writePolicy}`,`检查点级别 ${M.checkpointsLevel}`+(M.maxStatesPerPath>=0?`(每路径上限 ${M.maxStatesPerPath})`:"(不限)"),`预取门槛 ${M.prefetchThreshold} token`,`主机 ${M.l2Gib} GiB KV + ${M.l2StateGib} GiB 状态`];
+  if(M.gpuGib>0) tags.push(`GPU ${M.gpuGib} GiB(按 SGLang 方式自动分:状态 ${M.mambaRatio}/(1+${M.mambaRatio}) + 其余 KV,可用比例 ${M.memFraction})`);
+  if(M.concurrentRequests>1) tags.push(`并发 ${M.concurrentRequests} · ${M.schedulePolicy==="lpm"?"LPM 调度(优先放行前缀命中深的,SGLang 默认)":"FCFS 调度(先来先服务,保守下界)"}`);
+  if(M.protectPrefix) tags.push("假设:3FS 保护前缀(真实 3FS 不是)");
+  $("#tags").innerHTML=tags.map(t=>`<span class="tag">${esc(t)}</span>`).join("");
+  const best=SC.reduce((a,b)=>b.hitRate>a.hitRate?b:a), big=SC[SC.length-1];
+  const k=[
+    ["一个 KV 页",bytes(M.pageBytes),`${M.blockSize} token`],
+    ["一份"+stateWord,M.hasState?bytes(M.stateBytes):"—",M.hasState?`= ${(M.stateBytes/M.pageBytes).toFixed(0)} 个 KV 页,大小固定`:(M.swaBytesPerSeq>0?"没有这类可缓存的固定状态(SWA 窗口快照见下面)":"该模型没有线性注意力状态,不需要存状态")],
+    ["缓存无限大的上限",pct(DATA.ceiling.kdaCeiling),M.hasState?`假装没有状态则是 ${pct(DATA.ceiling.plainKvCeiling)}`:"上限就是这条线"],
+    [`最大 3FS(${big.l3Gib} GiB)命中率`,pct(big.hitRate),M.hasState?`假装没有状态:${pct(big.kvOnlyHitRate)}`:""],
+  ];
+  if(M.gpuGib>0) k.push([`GPU 直命中(最大 3FS 下)`,pct(big.l1_hit_tokens/big.total_tokens),`恢复前缀里已在显存上的部分,零主机/3FS 回读`]);
+  if(M.swaBytesPerSeq>0) k.push(["SWA 窗口快照",bytes(M.swaBytesPerSeq),`每请求固定一份(${fmt(M.swaWindowTokens)} token 窗口 x SWA 层),请求结束即释放:不进缓存、不能复用,但吃运行显存 ≈ 并发数 x 这份`]);
+  if(M.swaWindowTokens>0) k.push(["扣除 SWA 重放后",pct(big.savedRate),`每次命中末尾最多 ${fmt(M.swaWindowTokens)} 个 token 要重算窗口(SGLang replay),实际省下的比命中率再少这一点`]);
+  if(M.concurrentRequests>1){const avgIn=big.total_tokens/Math.max(1,big.measured_requests);
+    k.push(["在跑请求的上下文占显存",bytes(M.concurrentRequests*avgIn*M.pageBytes),`并发 ${fmt(M.concurrentRequests)} x 平均输入 ${fmt(Math.round(avgIn))} token x ${bytes(M.pageBytes)}/页:和命中率无关的硬占用,配 GPU 显存时别忘了它`]);}
+  if(M.gpuGib>0 && M.l1KvPages){
+    const w=M.wavePages, cap=M.l1KvPages;
+    k.push(["GPU 页池 / 并发波工作集", w?`${fmt(cap)} / avg ${fmt(w.avg)} 页`:`${fmt(cap)} 页`,
+      w?`并发 ${w.c} 的每波前缀并集：p90 ${fmt(w.p90)} / max ${fmt(w.max)} 页；${w.p90<=cap?"p90 装得下，命中主要在 GPU":"p90 装不下，会溢出到主机/3FS"}`:"未计算"]);
+    k.push(["GPU 淘汰页数", fmt(big.l1_evictions||0), "重放过程中 L1 实际淘汰的页数；淘汰后没有再被请求的页不会产生主机/3FS 命中"]);
+    if(M.l2KvPages){
+      const worse=(M.l2KvPages<=M.l1KvPages);
+      k.push(["主机页池 / GPU 页池", `${fmt(M.l2KvPages)} / ${fmt(M.l1KvPages)}`,
+        worse?`主机池不比 GPU 大，且两层都是 LRU：小池内容必然是大池的子集，所以“主机命中”会恒为 0。想让主机命中，主机页数要大于 GPU 页数。`
+             :`主机比 GPU 大 ${fmt(M.l2KvPages-M.l1KvPages)} 页，GPU 装不下的前缀才可能落到主机`]);
+    }
+  }
+  $("#kpis").innerHTML=k.map(([l,v,n])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="n">${n}</div></div>`).join("");
+  const gap=big.kvOnlyHitRate-big.hitRate;
+  let html="";
+  if(M.hasState && gap>0.05) html+=`<div class="callout bad"><b>KV 在缓存里,但用不了。</b> 在 ${big.l3Gib} GiB 的 3FS 下,假装没有状态的普通模拟器会报 ${pct(big.kvOnlyHitRate)},把状态也算上之后实际只有 ${pct(big.hitRate)}。差的 ${pct(gap)} 是因为那些位置没有对应的状态(一份状态比几百个 KV 页还大,存得少)。</div>`;
+  const first=SC[0], last=SC[SC.length-1];
+  if(last.hitRate-first.hitRate<0.01 && SC.length>1){
+    const l3big=SC[SC.length-1], hotpages=Math.max(...SC.map(r=>r.l3_kv_writes||0));
+    let why=[];
+    if(M.gpuGib>0) why.push(`GPU ${M.gpuGib} GiB`);
+    why.push(`主机 ${M.l2Gib} GiB`);
+    html+=`<div class="callout ok" style="border-color:#2c6fb7;background:#eef4fb"><b>为什么每根柱子一模一样:这个配置下 3FS 根本没被用到,买多大都一样。</b><br>`
+      +`${why.join(" + ")} 已经装下了业务的全部热点数据(被复用的那部分几乎都在前两层就被命中了),加大 3FS 只是让空货架更长。`
+      +`<br>想看到 3FS 的作用,把前两层调小再跑:比如主机内存缩到 ${Math.max(1,Math.round(M.l2Gib/8))} GiB、GPU 缩到 ${M.gpuGib>0?Math.max(1,Math.round(M.gpuGib/8)):"—"} GiB(3FS 容量扫描保持不动)——柱子就会开始随 3FS 变大而长高。`
+      +`<br><span class="hint">对照:本报告"3FS 要读多少"那张图,各档读量${(SC.every(r=>(r.readBytesKv+r.readBytesState)===0))?"也全是 0,和柱子一样印证 3FS 无事可做":"已有差异,说明 3FS 有流量但没换来命中"}。</span></div>`;
+  }
+  else if(last.hitRate-first.hitRate<0.03) html+=`<div class="callout"><b>这个范围内加大 3FS 提升有限。</b> 从 ${first.l3Gib} 到 ${last.l3Gib} GiB 命中率只从 ${pct(first.hitRate)} 到 ${pct(last.hitRate)}。瓶颈可能在主机内存${M.hasState?"、状态数量":""}或 GPU。</div>`;
+  const plainBig=DATA.plain.length?DATA.plain[DATA.plain.length-1]:null;
+  $("#verdict").innerHTML=html;
+})();
+// ---- 按模型/配置填人话说明(用本报告自己的数字举例) ----
+$("#title").textContent=`${M.modelLabel} · ${HASGPU?"GPU + ":""}主机内存 + 3FS 缓存模拟`;
+{ const first=SC[0], last=SC[SC.length-1];
+  const gain=last.hitRate-first.hitRate;
+  const trend=gain<0.01?`两次几乎一样——说明命中率瓶颈不在 3FS 容量(可能在主机内存${M.hasState?"、状态数量":""}或 GPU),买更大的 3FS 是浪费。`
+    :gain>0.05?`3FS 加大后命中率涨了 ${pct(gain)}——这部分就是 3FS 实实在在省下的计算。`
+    :`3FS 加大后只涨了 ${pct(gain)}——有点用,但别指望更多。`;
+  $("#s1sub").innerHTML=`<b>一根柱子 = 把这份日志重放一遍、只改 3FS 容量(横轴)的结果。</b>本图固定用<b>主并发 ${fmt(M.concurrentRequests)}</b>（并发列表里最大的那个）；第 6 节会把并发列表里每个值都画一条线，所以两图只有"并发 ${fmt(M.concurrentRequests)}"那一行对得上。柱顶=命中率:不用重新计算的输入 token 占百分之多少,越高越好。柱子按"这些 token 是从哪拿到的"分段:绿=GPU 显存里本来就有,蓝=主机内存里有,橙=从 3FS 里读回来的;柱顶到 100% 的空隙=哪层都没存住,只能重新算。<br>`
+   +`<b>拿本报告举例:3FS 设 ${first.l3Gib} GiB 时命中率 ${pct(first.hitRate)},设 ${last.l3Gib} GiB 时 ${pct(last.hitRate)}。</b>${trend}`
+   +(HASGPU?"":"(本次没填 GPU 显存,没有绿色段。)")
+   +`<br>橙色短不等于 3FS 没用:容量小 → 装不下多少 → 早被淘汰清掉 → 想从 3FS 读也读不到。3FS 有没有用,看的是柱子高度随横轴涨不涨。`
+   +(M.hasState?`<br>灰虚线=假装这模型不用存状态的算法上限,它和柱顶的差距就是状态带来的损失。`:"")
+   +(M.swaWindowTokens>0?`<br>注:此模型的 SWA 滑窗层 KV 不进缓存,每次命中后末尾最多 ${fmt(M.swaWindowTokens)} 个 token 仍要重算(SGLang 的 replay 机制)。柱高是"可恢复"口径,扣掉这部分后实际省下约 ${pct(last.savedRate)}。`:""); }
+{ const last=SC[SC.length-1], T=last.total_tokens||1;
+  const per100=x=>Math.round(x/T*100);
+  const hit=per100(last.hit_tokens), l1=per100(last.l1_hit_tokens), l2=per100(last.l2_tokens),
+        l3=per100(last.l3_tokens), wasted=per100(last.wasted_kv_tokens), miss=100-hit;
+  $("#s2sub").innerHTML=`<b>每根柱子是 100%(全部参与统计的输入 token)。</b>以最右边 3FS ${last.l3Gib} GiB 那档为例:每 100 个 token 里,`
+   +`<b>${hit} 个不用重算</b>(${l1} 个 GPU 里就有、${l2} 个主机里就有、${l3} 个从 3FS 读回),`
+   +(M.hasState?`<b style="color:var(--waste)">${wasted} 个白存了</b>(KV 页还缓存着,但那个断点缺配套的状态,规则上不能直接用),`:"")
+   +`<b>其余 ${miss} 个重算</b>(缓存里早没了)。`
+   +(M.swaWindowTokens>0?`<br>另有:每次命中的末尾最多 ${fmt(M.swaWindowTokens)} 个 token 要为 SWA 滑窗重算(窗口 KV 不缓存),没算进上面的分类。`:""); }
+$("#c2leg").innerHTML=`<span><i style="background:var(--gpu,#1b9e77)"></i>GPU 里就有</span><span><i style="background:var(--host)"></i>主机里就有</span><span><i style="background:var(--l3)"></i>3FS 里翻出来</span>`
+  +(M.hasState?`<span><i style="background:var(--waste)"></i>白存了:有 KV 没状态</span>`:"")+`<span><i style="background:var(--miss)"></i>没存住,重算</span>`;
+$("#s3sub").textContent=`模拟窗口内实际从 3FS 读出的字节数(读,不是写)。`
+  +(M.hasState?`一份状态 ≈ ${(M.stateBytes/M.pageBytes).toFixed(0)} 个 KV 页那么大,读一份就是一大笔。`:"")
+  +`没有带宽/延迟模型,所以这里只能说「读多少」,不能说「要多久」。`;
+$("#c3leg").innerHTML=`<span><i style="background:#8a5a9e"></i>KV 页</span>`+(M.hasState?`<span><i style="background:#d85a7f"></i>${stateWord}</span>`:"");
+$("#s4sub").innerHTML=(M.warmupRequests>0?`橙色底=预热段(前 ${fmt(M.warmupRequests)} 个请求):只负责把缓存填起来,不计入上面的命中率。`:`没有预热:所有请求都计入命中率。`)
+  +`上图=命中率随请求推进的变化;下图=各层缓存的占用率(各自按出现过的最大值归一)。曲线太抖就把「每个点」的窗口调大。`;
+$("#c4aleg").innerHTML=`<span><i class="ln" style="background:var(--ink)"></i>实际命中率</span>`+(M.hasState?`<span><i class="ln" style="background:var(--kvonly);border-top:2px dashed var(--kvonly);height:0"></i>假装没有状态</span>`:"")+(M.warmupRequests>0?`<span><i style="background:rgba(196,80,27,.18)"></i>预热期</span>`:"");
+$("#c4bleg").innerHTML=(HASGPU?`<span><i class="ln" style="background:var(--gpu)"></i>GPU 页</span>`:"")+`<span><i class="ln" style="background:var(--host)"></i>主机 KV 页</span><span><i class="ln" style="background:var(--l3)"></i>3FS KV 页</span>`
+  +(M.hasState?`<span><i class="ln" style="background:#2f8f5b"></i>主机状态</span><span><i class="ln" style="background:#8a5a9e"></i>3FS 状态</span>`:"");
+if(!M.hasState){ const b=$("#y5plain"); if(b) b.style.display="none"; }
+SC.forEach(r=>{const t=r.total_tokens||1; r.l1Share=(r.l1_hit_tokens||0)/t; r.l2Share=(r.l2_tokens||0)/t; r.l3Share=(r.l3_tokens||0)/t});
+
+/* ---------- chart 1 ---------- */
+function chart1(){
+  const mode=$("#y1 .on").dataset.v, W=1000,H=330,f=frame(W,H,{l:62,r:20,t:14,b:44});
+  const xs=SC.map(r=>r.l3Gib), X=logX(f,xs), tot=SC[0].total_tokens||1;
+  const val=r=>mode==="rate"?[r.l1Share,r.l2Share,r.l3Share,r.kvOnlyHitRate]:[r.l1Share*tot,r.l2Share*tot,r.l3Share*tot,r.kvOnlyHitRate*tot];
+  const ymax=mode==="rate"?1:Math.max(...SC.map(r=>val(r)[3]),...SC.map(r=>val(r)[0]+val(r)[1]+val(r)[2]))*1.05;
+  const Y=v=>f.B-v/ymax*f.ih;
+  let s=`<svg viewBox="0 0 ${W} ${H}">`+yAxis(f,ymax,v=>mode==="rate"?Math.round(v*100)+"%":fmt(Math.round(v)))+`<text x="${f.L+f.iw/2}" y="${H-6}" font-size="11.5" text-anchor="middle">3FS 文件大小(GiB,对数轴)</text>`;
+  const bw=Math.min(52,f.iw/SC.length*.62);
+  SC.forEach((r,i)=>{const x=X(r.l3Gib),[a,b,c]=val(r);
+    s+=`<rect x="${x-bw/2}" y="${Y(a)}" width="${bw}" height="${f.B-Y(a)}" fill="${C.gpu}"/><rect x="${x-bw/2}" y="${Y(a+b)}" width="${bw}" height="${Y(a)-Y(a+b)}" fill="${C.host}"/><rect x="${x-bw/2}" y="${Y(a+b+c)}" width="${bw}" height="${Y(a+b)-Y(a+b+c)}" fill="${C.l3}"/>`;
+    s+=`<text x="${x}" y="${f.B+16}" font-size="11" text-anchor="middle">${r.l3Gib}</text>`;
+    s+=`<rect class="hz" data-i="${i}" x="${x-bw}" y="${f.T}" width="${bw*2}" height="${f.ih}" fill="transparent"/>`});
+  const line=(k,col,dash)=>`<path d="${SC.map((r,i)=>(i?"L":"M")+X(r.l3Gib)+","+Y(val(r)[k])).join(" ")}" fill="none" stroke="${col}" stroke-width="2.4" ${dash?'stroke-dasharray="6 4"':""}/>`+SC.map(r=>`<circle cx="${X(r.l3Gib)}" cy="${Y(val(r)[k])}" r="3.4" fill="${col}"/>`).join("");
+  s+=line(3,C.kv,true);
+  const ce=mode==="rate"?DATA.ceiling.kdaCeiling:DATA.ceiling.kdaCeiling*tot;
+  s+=`<line x1="${f.L}" x2="${f.R}" y1="${Y(ce)}" y2="${Y(ce)}" stroke="${C.ok}" stroke-width="2"/><text x="${f.R-4}" y="${Y(ce)-6}" font-size="11" text-anchor="end" style="fill:${C.ok}">无限容量 ${pct(DATA.ceiling.kdaCeiling)}</text>`;
+  $("#c1").innerHTML=s+"</svg>";
+  $$("#c1 .hz").forEach(el=>{el.onmousemove=ev=>{const r=SC[+el.dataset.i];showTip(ev,`<b>3FS ${r.l3Gib} GiB</b><br>命中 ${pct(r.hit_tokens/r.total_tokens)}(GPU ${pct(r.l1Share)} + 主机 ${pct(r.l2Share)} + 3FS ${pct(r.l3Share)})<br>假装没有状态 ${pct(r.kvOnlyHitRate)}<br>3FS 能放 ${fmt(r.l3KvPages)} 页 / ${fmt(r.l3States)} 份状态`)};el.onmouseleave=hideTip});
+}
+$$("#y1 button").forEach(b=>b.onclick=()=>{$$("#y1 button").forEach(x=>x.classList.toggle("on",x===b));chart1()});
+
+/* ---------- chart 2: stacked 100% ---------- */
+function chart2(){
+  const W=1000,H=300,f=frame(W,H,{l:62,r:20,t:14,b:44}), X=logX(f,SC.map(r=>r.l3Gib));
+  const bw=Math.min(60,f.iw/SC.length*.7);
+  let s=`<svg viewBox="0 0 ${W} ${H}">`+yAxis(f,1,v=>Math.round(v*100)+"%");
+  SC.forEach((r,i)=>{const T=r.total_tokens||1, parts=[[r.l1Share,C.gpu],[r.l2Share,C.host],[r.l3Share,C.l3],[r.wasted_kv_tokens/T,C.waste]];
+    const rest=Math.max(0,1-parts.reduce((a,p)=>a+p[0],0)); parts.push([rest,C.miss]);
+    let acc=0;const x=X(r.l3Gib);
+    parts.forEach(([v,c])=>{const y0=f.B-acc*f.ih, h=v*f.ih; s+=`<rect x="${x-bw/2}" y="${y0-h}" width="${bw}" height="${h}" fill="${c}"/>`; if(v>.07) s+=`<text x="${x}" y="${y0-h/2+4}" font-size="11" text-anchor="middle" style="fill:#fff">${Math.round(v*100)}%</text>`; acc+=v});
+    s+=`<text x="${x}" y="${f.B+16}" font-size="11" text-anchor="middle">${r.l3Gib}</text><rect class="hz" data-i="${i}" x="${x-bw/2}" y="${f.T}" width="${bw}" height="${f.ih}" fill="transparent"/>`});
+  s+=`<text x="${f.L+f.iw/2}" y="${H-6}" font-size="11.5" text-anchor="middle">3FS 文件大小(GiB)</text>`;
+  $("#c2").innerHTML=s+"</svg>";
+  $$("#c2 .hz").forEach(el=>{el.onmousemove=ev=>{const r=SC[+el.dataset.i],T=r.total_tokens||1;showTip(ev,`<b>3FS ${r.l3Gib} GiB</b><br>GPU 上就在 ${pct(r.l1Share)}<br>主机复用 ${pct(r.l2Share)}<br>3FS 复用 ${pct(r.l3Share)}<br>浪费(有 KV 无状态) ${pct(r.wasted_kv_tokens/T)}<br>预取门槛挡掉 ${pct(r.prefetch_declined_tokens/T)}`)};el.onmouseleave=hideTip});
+}
+
+/* ---------- chart 3: bytes read ---------- */
+function chart3(){
+  const W=1000,H=290,f=frame(W,H,{l:78,r:20,t:14,b:44}), X=logX(f,SC.map(r=>r.l3Gib));
+  const mx=Math.max(1,...SC.map(r=>r.readBytesKv+r.readBytesState))*1.08, bw=Math.min(60,f.iw/SC.length*.7);
+  let s=`<svg viewBox="0 0 ${W} ${H}">`+yAxis(f,mx,bytes);
+  SC.forEach((r,i)=>{const x=X(r.l3Gib),a=r.readBytesKv/mx*f.ih,b=r.readBytesState/mx*f.ih;
+    s+=`<rect x="${x-bw/2}" y="${f.B-a}" width="${bw}" height="${a}" fill="${C.pg}"/><rect x="${x-bw/2}" y="${f.B-a-b}" width="${bw}" height="${b}" fill="${C.st}"/><text x="${x}" y="${f.B+16}" font-size="11" text-anchor="middle">${r.l3Gib}</text><rect class="hz" data-i="${i}" x="${x-bw/2}" y="${f.T}" width="${bw}" height="${f.ih}" fill="transparent"/>`});
+  s+=`<text x="${f.L+f.iw/2}" y="${H-6}" font-size="11.5" text-anchor="middle">3FS 文件大小(GiB)</text>`;
+  $("#c3").innerHTML=s+"</svg>";
+  $$("#c3 .hz").forEach(el=>{el.onmousemove=ev=>{const r=SC[+el.dataset.i];showTip(ev,`<b>3FS ${r.l3Gib} GiB</b><br>KV 页 ${fmt(r.l3_pages_fetched)} 个 = ${bytes(r.readBytesKv)}<br>${M.hasState?stateWord+" "+fmt(r.l3_states_fetched)+" 份 = "+bytes(r.readBytesState)+"<br>":""}需要读 3FS 的请求 ${fmt(r.l3_restore_requests)} / ${fmt(r.measured_requests)}`)};el.onmouseleave=hideTip});
+  const r=SC[SC.length-1],tot=r.readBytesKv+r.readBytesState;
+  $("#c3note").innerHTML=M.hasState&&tot>0?`在 ${r.l3Gib} GiB 这一档,<b>${Math.round(r.readBytesState/tot*100)}%</b> 的读取量是${stateWord}(${fmt(r.l3_states_fetched)} 份),只有 ${Math.round(r.readBytesKv/tot*100)}% 是 KV 页。读 3FS 的瓶颈在状态,而不是 KV。`:"";
+}
+
+/* ---------- chart 4: timeline ---------- */
+const tlsel=$("#tlsel"); Object.keys(DATA.timelines).sort((a,b)=>a-b).forEach(g=>tlsel.insertAdjacentHTML("beforeend",`<option value="${g}">${g} GiB</option>`));
+let TLG=String(M.timelineL3Gib);
+// timelines are stored column-wise to keep the file small; rebuild row objects once on demand
+const _tlCache={};
+function getTL(g){ if(_tlCache[g]) return _tlCache[g]; const c=DATA.timelines[g]; if(!c||!c.r) return (_tlCache[g]=[]);
+  const keys=Object.keys(c), n=c.r.length, out=new Array(n);
+  for(let i=0;i<n;i++){const o={}; for(const k of keys) o[k]=c[k][i]; o.measured=!!o.measured; out[i]=o}
+  return (_tlCache[g]=out); }
+if(!DATA.timelines[TLG]) TLG=Object.keys(DATA.timelines)[0];                  // never leave the chart without data
+let TL=getTL(TLG);
+tlsel.value=TLG;
+tlsel.onchange=()=>{ TLG=tlsel.value; TL=getTL(TLG); chart4(); };
+function chart4(){
+  const win=+$("#tlwin").value; $("#tlwino").textContent=win;
+  const rows=TL, n=rows.length, buckets=[];
+  for(let i=0;i<n;i+=win){const sl=rows.slice(i,i+win), m=sl.filter(x=>x.measured), T=m.reduce((a,x)=>a+x.tokens,0);
+    buckets.push({i0:i,i1:Math.min(n,i+win)-1,measured:m.length>0,hit:T?m.reduce((a,x)=>a+x.hit,0)/T:null,kv:T?m.reduce((a,x)=>a+x.kv,0)/T:null,last:sl[sl.length-1]})}
+  const W=1000,H=250,f=frame(W,H,{l:62,r:20,t:14,b:40}), X=i=>f.L+(i+.5)/n*f.iw, Y=v=>f.B-v*f.ih;
+  const warm=M.warmupRequests;
+  let s=`<svg viewBox="0 0 ${W} ${H}"><rect x="${f.L}" y="${f.T}" width="${warm/n*f.iw}" height="${f.ih}" fill="rgba(196,80,27,.10)"/>`+yAxis(f,1,v=>Math.round(v*100)+"%");
+  s+=`<text x="${f.L+6}" y="${f.T+14}" font-size="11" style="fill:#c4501b">预热</text>`;
+  const pts=buckets.filter(b=>b.hit!==null);
+  const path=k=>pts.map((b,j)=>(j?"L":"M")+X((b.i0+b.i1)/2).toFixed(1)+","+Y(b[k]).toFixed(1)).join(" ");
+  s+=`<path d="${path("kv")}" fill="none" stroke="${C.kv}" stroke-width="2" stroke-dasharray="6 4"/><path d="${path("hit")}" fill="none" stroke="${C.ink}" stroke-width="2.4"/>`;
+  s+=pts.map(b=>`<circle cx="${X((b.i0+b.i1)/2)}" cy="${Y(b.hit)}" r="3" fill="${C.ink}"/>`).join("");
+  s+=`<text x="${f.L+f.iw/2}" y="${H-6}" font-size="11.5" text-anchor="middle">请求序号(0 → ${n-1})</text><rect id="tlh" x="${f.L}" y="${f.T}" width="${f.iw}" height="${f.ih}" fill="transparent"/></svg>`;
+  $("#c4a").innerHTML=s;
+  $("#tlh").onmousemove=ev=>{const sv=$("#c4a svg"),r=sv.getBoundingClientRect(),x=(ev.clientX-r.left)*W/r.width,i=Math.max(0,Math.min(n-1,Math.round((x-f.L)/f.iw*n-.5))),b=buckets[Math.floor(i/win)];
+    showTip(ev,`请求 ${b.i0}–${b.i1}${b.measured?"":"(预热)"}<br>`+(b.hit!==null?`命中 ${pct(b.hit)}<br>${M.hasState?"假装没有状态 "+pct(b.kv):""}<br>`:"不计分")+(HASGPU?`此刻 GPU ${fmt(b.last.l1kv)} 页${M.hasState?" / "+fmt(b.last.l1st)+" 状态":""}<br>`:"")+`主机 ${fmt(b.last.l2kv)} 页${M.hasState?" / "+fmt(b.last.l2st)+" 状态":""}<br>3FS ${fmt(b.last.l3kv)} 页${M.hasState?" / "+fmt(b.last.l3st)+" 状态":""}`)};
+  $("#tlh").onmouseleave=hideTip;
+  // occupancy
+  const cap={l1kv:Math.max(1,...rows.map(r=>r.l1kv||0)),l2kv:Math.max(1,...rows.map(r=>r.l2kv)),l3kv:Math.max(1,...rows.map(r=>r.l3kv)),l1st:Math.max(1,...rows.map(r=>r.l1st||0)),l2st:Math.max(1,...rows.map(r=>r.l2st)),l3st:Math.max(1,...rows.map(r=>r.l3st))};
+  const H2=230,f2=frame(W,H2,{l:62,r:20,t:14,b:40}), Y2=v=>f2.B-v*f2.ih, X2=i=>f2.L+(i+.5)/n*f2.iw;
+  let o=`<svg viewBox="0 0 ${W} ${H2}">`+yAxis(f2,1,v=>Math.round(v*100)+"%");
+  const sample=Math.max(1,Math.floor(n/300));
+  const line=(k,col)=>`<path d="${rows.filter((_,i)=>i%sample===0).map((r,j)=>(j?"L":"M")+X2(r.r).toFixed(1)+","+Y2(r[k]/cap[k]).toFixed(1)).join(" ")}" fill="none" stroke="${col}" stroke-width="2"/>`;
+  o+=(HASGPU?line("l1kv",C.gpu)+line("l1st","#0f6b4f"):"")+line("l2kv",C.host)+line("l3kv",C.l3)+(M.hasState?line("l2st","#2f8f5b")+line("l3st",C.pg):"");
+  o+=`<text x="${f2.L+f2.iw/2}" y="${H2-6}" font-size="11.5" text-anchor="middle">占用(相对各自出现过的最大值)</text></svg>`;
+  $("#c4b").innerHTML=o;
+}
+$("#tlwin").oninput=chart4;
+
+/* ---------- chart 5: what-if ---------- */
+let mode5="policy";
+function chart5(){
+  const W=1000,H=300,f=frame(W,H,{l:62,r:20,t:14,b:44}), xs=SC.map(r=>r.l3Gib), X=logX(f,xs), Y=v=>f.B-v*f.ih;
+  const series=mode5==="policy"?DATA.policies.map(p=>({n:p.policy,c:{write_through:"#2c6fb7",write_through_selective:"#2f8f5b",write_back:"#c4501b"}[p.policy],pts:p.points.map(q=>q.hit),extra:p.points.map(q=>`3FS 写入 KV ${fmt(q.l3KvWrites)} 页 · 状态 ${fmt(q.l3StateWrites)} 份`)}))
+   :mode5==="level"?DATA.levels.map(p=>({n:"级别 "+p.level+(p.level===2?"(默认,每路径 1 个)":"(加间隔检查点,不限)"),c:p.level===2?"#2c6fb7":"#c4501b",pts:p.points.map(q=>q.hit),extra:p.points.map(q=>`创建 ${fmt(q.statesCreated)} 份状态 · 浪费 ${pct(q.wasted)}`)}))
+   :[{n:"含状态(真实模型)",c:"#c4501b",pts:SC.map(r=>r.hitRate),extra:SC.map(_=>"")},{n:"假装普通 KV 模型",c:"#8a7f6a",pts:DATA.plain.map(q=>q.hit),extra:SC.map(_=>"")}];
+  if(!series.length){$("#c5").innerHTML=`<p class="hint">快速模式：这次没有运行写策略 / 检查点 / 普通 KV 对比。取消“快速模式”后重跑即可生成这些曲线。</p>`;$("#c5leg").innerHTML="";$("#c5note").textContent="";return;}
+  let s=`<svg viewBox="0 0 ${W} ${H}">`+yAxis(f,1,v=>Math.round(v*100)+"%");
+  xs.forEach(x=>{s+=`<text x="${X(x)}" y="${f.B+16}" font-size="11" text-anchor="middle">${x}</text>`});
+  series.forEach(se=>{s+=`<path d="${se.pts.map((v,i)=>(i?"L":"M")+X(xs[i])+","+Y(v)).join(" ")}" fill="none" stroke="${se.c}" stroke-width="2.6"/>`+se.pts.map((v,i)=>`<circle cx="${X(xs[i])}" cy="${Y(v)}" r="3.6" fill="${se.c}"/>`).join("")});
+  s+=`<text x="${f.L+f.iw/2}" y="${H-6}" font-size="11.5" text-anchor="middle">3FS 文件大小(GiB)</text>`;
+  xs.forEach((x,i)=>{s+=`<rect class="hz" data-i="${i}" x="${X(x)-18}" y="${f.T}" width="36" height="${f.ih}" fill="transparent"/>`});
+  $("#c5").innerHTML=s+"</svg>";
+  $("#c5leg").innerHTML=series.map(se=>`<span><i class="ln" style="background:${se.c}"></i>${esc(se.n)}</span>`).join("");
+  $$("#c5 .hz").forEach(el=>{el.onmousemove=ev=>{const i=+el.dataset.i;showTip(ev,`<b>3FS ${xs[i]} GiB</b><br>`+series.map(se=>`${esc(se.n)}:${pct(se.pts[i])}${se.extra[i]?"<br>&nbsp;&nbsp;<span style='opacity:.7'>"+se.extra[i]+"</span>":""}`).join("<br>"))};el.onmouseleave=hideTip});
+  const last=xs.length-1, n5=$("#c5note");
+  if(mode5==="policy"){const b=series.map(se=>se.pts[last]);n5.innerHTML=`最大 3FS 下:write_through ${pct(b[0])},selective ${pct(b[1])},write_back ${pct(b[2])}。差别主要来自「哪些状态被写进 3FS、有没有把有用的挤掉」。`}
+  else if(mode5==="level"){n5.innerHTML=`级别 3 创建的状态更多(${fmt(DATA.levels[1].points[last].statesCreated)} vs ${fmt(DATA.levels[0].points[last].statesCreated)}),但每份 ~${bytes(M.stateBytes)};状态池容量有限时,多存反而可能挤掉有用的。`}
+  else{n5.innerHTML=`同样的容量,只因为状态也要占地方,命中率就从 ${pct(DATA.plain[last].hit)} 降到 ${pct(SC[last].hitRate)}。虚高的那部分就是状态的开销。`}
+}
+$$("#y5 button").forEach(b=>b.onclick=()=>{mode5=b.dataset.v;$$("#y5 button").forEach(x=>x.classList.toggle("on",x===b));chart5()});
+
+/* ---------- chart 6: concurrency comparison ---------- */
+const CONC=DATA.conc||[];
+if(CONC.length<2)$("#s6sec").style.display="none";
+let mode6="hit";
+function chart6(){
+  const W=1000,H=300,f=frame(W,H,{l:62,r:20,t:14,b:44}), xs=CONC[0].points.map(q=>q.l3Gib), X=logX(f,xs);
+  const val=q=>mode6==="hit"?q.hit:mode6==="gpu"?q.gpu:q.read;
+  let mx=0;CONC.forEach(se=>se.points.forEach(q=>{mx=Math.max(mx,val(q))}));mx=(mode6==="read"?mx*1.1:Math.min(1,mx*1.15))||1;
+  const Y=v=>f.B-v/mx*f.ih;
+  let s=`<svg viewBox="0 0 ${W} ${H}">`+yAxis(f,mx,mode6==="read"?bytes:v=>Math.round(v*100)+"%");
+  xs.forEach(x=>{s+=`<text x="${X(x)}" y="${f.B+16}" font-size="11" text-anchor="middle">${x}</text>`});
+  const cols=["#2c6fb7","#c4501b","#2f8f5b","#8a5a9e","#d85a7f","#d9a020"];
+  CONC.forEach((se,i)=>{se.col=cols[i%cols.length]});
+  CONC.forEach((se,i)=>{const c=se.col;
+    s+=`<path d="${se.points.map((q,j)=>(j?"L":"M")+X(q.l3Gib)+","+Y(val(q))).join(" ")}" fill="none" stroke="${c}" stroke-width="2.6"/>`
+     +se.points.map(q=>`<circle cx="${X(q.l3Gib)}" cy="${Y(val(q))}" r="3.6" fill="${c}"/>`).join("");});
+  s+=`<text x="${f.L+f.iw/2}" y="${H-6}" font-size="11.5" text-anchor="middle">3FS 文件大小(GiB)</text>`;
+  xs.forEach((x,i)=>{s+=`<rect class="hz6" data-i="${i}" x="${X(x)-18}" y="${f.T}" width="36" height="${f.ih}" fill="transparent"/>`});
+  $("#c6").innerHTML=s+"</svg>";
+  $("#c6leg").innerHTML=CONC.map(se=>`<span><i class="ln" style="background:${se.col}"></i>并发 ${se.conc}</span>`).join("");
+  $$("#c6 .hz6").forEach(el=>{el.onmousemove=ev=>{const i=+el.dataset.i;showTip(ev,`<b>3FS ${xs[i]} GiB</b><br>`+CONC.map(se=>`并发 ${se.conc}:命中 ${pct(se.points[i].hit)}(GPU ${pct(se.points[i].gpu)})· 读 3FS ${bytes(se.points[i].read*2**30)}`).join("<br>"))};el.onmouseleave=hideTip});
+  const a=CONC[0].points.at(-1),z=CONC[CONC.length-1].points.at(-1);
+  $("#c6note").innerHTML=`同一套缓存容量,把并发从 ${CONC[0].conc} 提到 ${CONC[CONC.length-1].conc}:最大 3FS 档命中率 ${pct(a.hit)} → ${pct(z.hit)}。`
+   +(Math.abs(a.hit-z.hit)<0.005?`基本没差——这份流量时间上分散,同一批到达的相似请求少,并发几乎不吃亏。`
+    :`掉的那些是「同一波到达的相似请求互相蹭不到对方刚写的前缀」——重试风暴、批量扇出、多 agent 同时起步的业务,这个数字就是并发的代价。`);
+}
+$$("#y6 button").forEach(b=>b.onclick=()=>{mode6=b.dataset.v;$$("#y6 button").forEach(x=>x.classList.toggle("on",x===b));chart6()});
+
+/* ---------- table ---------- */
+function table(){
+  let h=`<table><tr><th>3FS GiB</th><th>3FS 能装 KV 页</th><th>${M.hasState?"3FS 能装状态":"状态"}</th><th>命中率</th>${HASGPU?"<th>其中 GPU</th>":""}<th>其中主机</th><th>其中 3FS</th><th>3FS 参与过的命中</th><th>假装没状态</th>${M.hasState?"<th>白存了<br>(有KV没状态)</th>":""}<th>预取挡住<br>(重算)</th><th>部分预取<br>(命中)</th><th>读 3FS 总量</th><th>3FS 淘汰 页/状态</th><th>3FS 里<br>够不着的页</th></tr>`;
+  SC.forEach(r=>{const T=r.total_tokens||1;h+=`<tr><td>${r.l3Gib}</td><td>${fmt(r.l3KvPages)}</td><td>${M.hasState?fmt(r.l3States):"—"}</td><td>${pct(r.hitRate)}</td>${HASGPU?`<td>${pct(r.l1Share)}</td>`:""}<td>${pct(r.l2Share)}</td><td>${pct(r.l3Share)}</td><td>${pct((r.l3_assisted_tokens||0)/T)}</td><td>${pct(r.kvOnlyHitRate)}</td>${M.hasState?`<td>${pct(r.wasted_kv_tokens/T)}</td>`:""}<td>${pct(r.prefetch_declined_tokens/T)}</td><td>${pct((r.prefetch_oversize_tokens||0)/T)}</td><td>${pct((r.prefetch_partial_tokens||0)/T)}</td><td>${bytes(r.readBytesKv+r.readBytesState)}</td><td>${fmt(r.l3_kv_evictions)}/${fmt(r.l3_state_evictions)}</td><td>${fmt(r.l3_orphan_kv_pages_end)}</td></tr>`});
+  $("#tbl").innerHTML=h+"</table>";
+}
+
+$("#foot").innerHTML=`本页数据全部来自 <code>kvcache_sim.tiered.simulate_tiered</code> 的运行结果,页面只负责画图。<br>
+<b>没有建模:</b>带宽、延迟、预取超时、并发、多卡同步。「读 3FS」只是字节数,不是时间。<br>
+<b>规则来源:</b>SGLang HiCache——3FS 的 KV 和状态是两个独立的池子,各自按最久没用先淘汰,且不保护前缀;一段前缀必须 KV 和状态同时都在才能复用。详见 <code>kvcache_sim/tiered.py</code> 的 <code>HICACHE_NOTES</code>。<br>
+日志若是合成的,数字只说明模型行为,不能直接当线上结论。`;
+if(CONC.length>=2){
+  $("#s6sub").innerHTML=`横轴还是 3FS 大小,但每一根线是一个并发数(下面列出的所有设置完全相同,只有并发数不同)。切换上面按钮看三个口径:命中率 / 其中 GPU 直接命中 / 从 3FS 读多少。线之间的间距就是"并发的代价":同一波到达的请求互相看不到对方刚写的缓存,前缀蹭不到了。<br><b>和第 1 节对比时,只能比"并发 ${fmt(M.concurrentRequests)}"那条线</b>:第 1 节固定跑主并发 ${fmt(M.concurrentRequests)},本图把 ${(DATA.conc||[]).map(se=>"并发 "+se.conc).join("、")} 全部画出来了。`;
+  { const fixed=[
+      `模型 ${esc(M.modelLabel)}`,`块=${M.blockSize} token(一页 ${bytes(M.pageBytes)}${M.hasState?",一份状态 "+bytes(M.stateBytes):""})`,
+      `GPU ${M.gpuGib>0?M.gpuGib+" GiB(可用比例 "+M.memFraction+",状态占比 "+M.mambaRatio+")":"未建模"}`,
+      `主机 ${M.l2Gib} GiB(状态占 ${Math.round((M.l2StateGib||0)/M.l2Gib*100)}%)`,
+      `写入 ${M.writePolicy} · 检查点级别 ${M.checkpointsLevel}${M.maxStatesPerPath>=0?"(每路径"+M.maxStatesPerPath+")":"(不限)"}`,
+      `预取门槛 ${M.prefetchThreshold} token · 预取上限=主机 KV 的 ${Math.round((M.hostPrefetchFraction||0.5)*100)}%`,
+      `准入策略 ${M.schedulePolicy==="lpm"?"LPM(最长前缀优先,SGLang 默认)":"FCFS(先来先服务,保守下界)"}`,
+      M.warmupRequests>0?`预热:前 ${fmt(M.warmupRequests)} 个请求不计分`:`无预热:全部计分`,
+    ];
+    $("#c6cfg").innerHTML=`<b>以下设置对所有线完全相同:</b>`+fixed.join(" ｜ ");}
+  { let h=`<table><tr><th>并发数</th>`+CONC[0].points.map(q=>`<th>3FS ${q.l3Gib} GiB<br>命中率</th><th>其中GPU</th><th>读3FS</th>`).join("")+`</tr>`;
+    CONC.forEach(se=>{h+=`<tr><td>${se.conc}</td>`+se.points.map(q=>`<td>${pct(q.hit)}</td><td>${pct(q.gpu)}</td><td>${bytes(q.read*2**30)}</td>`).join("")+`</tr>`});
+    $("#c6tbl").innerHTML=h+"</table>";}
+  chart6();}
+chart1();chart2();chart3();chart4();chart5();table();
+</script>
+</body>
+</html>

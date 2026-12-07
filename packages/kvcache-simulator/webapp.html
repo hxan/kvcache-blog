@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>K3 + 3FS 缓存模拟器</title>
+<style>
+:root{--bg:#f6f4ef;--panel:#fff;--ink:#26241f;--muted:#6f6a5f;--line:#e4dfd3;--soft:#f1ede4;--accent:#c4501b;--ok:#2f8f5b;--bad:#c0392b;--warn:#d9a020;--mono:ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+header{padding:18px 28px;border-bottom:1px solid var(--line);background:var(--panel);display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+header h1{font-size:20px;margin:0}
+header span{color:var(--muted);font-size:13.5px}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 22px 80px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px}
+.stepbar{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-size:13.5px;color:var(--muted);display:flex;gap:10px;align-items:center}
+.stepbar b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--soft);color:var(--muted);font-size:13px}
+.stepbar.on{border-color:var(--accent);color:var(--ink)}.stepbar.on b{background:var(--accent);color:#fff}
+.stepbar.done b{background:var(--ok);color:#fff}
+section.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:0 0 14px}
+section.card h2{font-size:16.5px;margin:0 0 2px}
+.sub{color:var(--muted);font-size:13.5px;margin:0 0 12px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin:8px 0}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--muted)}
+label.f.chk{flex-direction:row;align-items:center;gap:7px}
+input[type=text],input[type=number],select{font:inherit;font-size:14px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);min-width:120px}
+input[type=number]{width:120px}
+input:focus,select:focus{outline:2px solid #f0c8b0;border-color:var(--accent)}
+button{font:inherit;font-size:14px;cursor:pointer}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 14px}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff;padding:9px 22px;font-size:15px;font-weight:600}
+.btn.pri:hover{filter:brightness(1.07);color:#fff}
+.btn:disabled{opacity:.45;cursor:default;filter:none}
+.btn.sm{padding:2px 10px;font-size:12.5px}
+.btn.del{color:var(--bad)}
+.drop{border:2px dashed #d6cdbb;border-radius:12px;padding:22px;text-align:center;color:var(--muted);background:#fcfbf8;cursor:pointer}
+.drop.over{border-color:var(--accent);background:#fff6ef;color:var(--ink)}
+.tr{display:flex;gap:12px;align-items:center;padding:9px 12px;border:1px solid var(--line);border-radius:10px;margin:6px 0;cursor:pointer;background:#fff}
+.tr:hover{border-color:#e7b79a}.tr.sel{border-color:var(--accent);background:#fff6ef;box-shadow:inset 3px 0 var(--accent)}
+.tr input{accent-color:var(--accent)}
+.tr .nm{font-weight:600}.tr .meta{color:var(--muted);font-size:12.5px}
+.tr .sp{flex:1}
+.tag{display:inline-block;font-size:12px;padding:0 9px;border-radius:99px;background:var(--soft);border:1px solid var(--line);color:var(--muted)}
+.msg{padding:8px 14px;border-radius:8px;margin:8px 0;font-size:14px;border-left:4px solid}
+.msg.err{background:#fdeeeb;border-color:var(--bad)}.msg.ok{background:#e9f6ee;border-color:var(--ok)}.msg.warn{background:#fdf6e3;border-color:var(--warn)}.msg.info{background:#eef4fb;border-color:#2c6fb7}
+details{margin:8px 0}summary{cursor:pointer;color:var(--muted);font-size:13.5px}
+.hint{font-size:12.5px;color:var(--muted)}
+.prog{height:10px;background:var(--soft);border-radius:99px;overflow:hidden;margin:10px 0 4px}
+.prog i{display:block;height:100%;background:var(--accent);width:0;transition:width .3s}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:860px){.grid2,.steps{grid-template-columns:1fr}}
+code{font-family:var(--mono);font-size:.88em;background:var(--soft);padding:1px 6px;border-radius:4px}
+#frame{width:100%;border:1px solid var(--line);border-radius:12px;background:#faf8f4;min-height:400px;display:none}
+.chips{display:flex;gap:6px;flex-wrap:wrap}.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:2px 12px;font-size:13px;cursor:pointer}.chip:hover{border-color:var(--accent)}
+</style>
+</head>
+<body>
+<header><h1>K3 + 3FS 缓存模拟器</h1><span>选一份请求日志 → 设置缓存大小 → 看结果。计算都在后端完成。</span></header>
+<div class="wrap">
+
+<div class="steps">
+  <div class="stepbar on" id="sb1"><b>1</b>选择请求日志</div>
+  <div class="stepbar" id="sb2"><b>2</b>设置缓存</div>
+  <div class="stepbar" id="sb3"><b>3</b>运行并查看结果</div>
+</div>
+
+<!-- ============ 1 ============ -->
+<section class="card" id="s1">
+  <h2>① 选择请求日志</h2>
+  <p class="sub">没有自己的日志也能直接试：点下面的“下载公开日志”，用 Mooncake 发布的真实生产数据。</p>
+  <div id="traces"></div>
+  <p class="hint">全量 1.077 亿块，3FS 跑完会缓存；想快速试参数就选 40M 样本（同一批会话的 1/3）。</p>
+  <div class="row" id="pubrow"></div>
+  <div id="msg1"></div>
+
+  <details id="gen" open>
+    <summary><b>没有日志？按参数自动生成一份</b></summary>
+    <p class="hint" style="margin:6px 0">描述你的业务：每个会话有多少轮、每轮多长。系统会编出一份有“共享前缀 + 多轮追问 + 一次性长文档”的请求日志。<br>
+      <b>块大小就是 SGLang 的 page size（--page-size）</b>：一个块 = 一页，3FS 里每页一个 key。</p>
+    <div class="row">
+      <label class="f">业务类型（一键填入下面的数）
+        <select id="gpreset"></select></label>
+      <label class="f">请求数<input type="number" id="g_requests" min="1" max="2000000" step="100"></label>
+      <label class="f">块大小 = page size（token）<input type="number" id="g_block_size" min="1"></label>
+    </div>
+    <div class="row">
+      <label class="f">系统提示词长度（token）<input type="number" id="g_system_tokens" min="0"></label>
+      <label class="f">每轮新增输入（token，中位数）<input type="number" id="g_new_input_tokens" min="0"></label>
+      <label class="f">每轮输出长度（token）<span class="hint">确切值：填多少就是多少（= 平均输出）</span>
+        <input type="number" id="g_reply_tokens" min="0"></label>
+      <label class="f">平均输入校准（token）<span class="hint">宏观模式：填线上平均输入，生成结果精确校准到它；0 = 关闭</span>
+        <input type="number" id="g_avg_input_tokens" min="0" step="any"></label>
+      <label class="f">目标重复率（0~1）<span class="hint">宏观模式：填线上统计的前缀重复率，自动反推平均轮数（覆盖你填的轮数）；0 = 关闭</span>
+        <input type="number" id="g_target_repeat_rate" min="0" max="0.99" step="0.01"></label>
+      <label class="f">每个会话平均轮数<input type="number" id="g_turns_mean" min="1" step="0.5"></label>
+    </div>
+    <details style="margin-top:4px"><summary>更多生成参数</summary>
+      <div class="row">
+        <label class="f">一次性长文档占比（0~1）<input type="number" id="g_oneshot_fraction" min="0" max="0.99" step="0.05"></label>
+        <label class="f">长文档长度（token，中位数）<input type="number" id="g_oneshot_tokens" min="0"></label>
+        <label class="f">不同系统提示词个数<input type="number" id="g_system_variants" min="1"></label>
+        <label class="f">单个请求最长（token）<input type="number" id="g_max_context_tokens" min="100"></label>
+      </div>
+      <div class="row">
+        <label class="f">重新生成占比（回退到前一轮）<input type="number" id="g_retry_fraction" min="0" max="0.99" step="0.01"></label>
+        <label class="f">修改历史消息占比<input type="number" id="g_edit_fraction" min="0" max="0.99" step="0.01"></label>
+        <label class="f">随机种子<input type="number" id="g_seed" min="0"></label>
+        <label class="f">模拟时长（秒）<span class="hint">按这个时长铺开请求的到达时刻</span><input type="number" id="g_duration_s" min="1" step="60"></label>
+        <label class="f">同时在跑的会话数<span class="hint">每个会话同时只有一条请求在飞；≈ 并发数</span><input type="number" id="g_concurrent_sessions" min="1"></label>
+      </div>
+    </details>
+    <div class="row"><button class="btn pri" id="gengo">生成日志</button><span class="hint" id="gensum"></span></div>
+    <div id="msgg"></div>
+  </details>
+
+  <details id="upl">
+    <summary><b>上传我自己的日志</b>（拖进来或点击选择）</summary>
+    <div class="row">
+      <label class="f">文件类型
+        <select id="kind">
+          <option value="hash_ids">已是 hash_ids 格式的 jsonl（如 Mooncake 日志）</option>
+          <option value="sglang-log">SGLang 请求日志（--log-requests 的输出）</option>
+          <option value="chat">聊天记录 jsonl（每行 {"messages":[…]} 或 {"prompt":"…"}）</option>
+          <option value="text">纯文本，每行一个提示词</option>
+        </select></label>
+      <label class="f">每块 token 数<input type="number" id="bs" placeholder="自动" min="1"></label>
+      <label class="f" id="tokwrap" style="display:none">分词器（选填）<input type="text" id="tok" placeholder="留空=近似；或填模型目录" style="min-width:240px"></label>
+    </div>
+    <div class="drop" id="drop">把文件拖到这里，或点击选择<br><span class="hint">.jsonl / .log / .txt，支持 .gz，最大 400 MB</span></div>
+    <input type="file" id="file" style="display:none">
+    <p class="hint" id="kindhint"></p>
+  </details>
+</section>
+
+<!-- ============ 2 ============ -->
+<section class="card" id="s2" style="display:none">
+  <h2>② 设置缓存</h2>
+  <p class="sub">已按这份日志的体量给了建议值，不懂就不用改，直接运行。</p>
+  <div id="sugg" class="msg info"></div>
+  <div class="grid2">
+    <div>
+      <div class="row">
+        <label class="f">模型<select id="model"></select></label>
+        <label class="f">KV 精度<select id="kvp"><option value="">默认</option><option value="bf16_fp16">BF16</option><option value="fp8_int8">FP8</option></select></label>
+        <label class="f">循环状态精度（KDA/GDN/Mamba）<select id="stp"><option value="">默认(FP32)</option><option value="bf16_fp16">BF16（体积减半）</option></select></label>
+      </div>
+      <div class="row">
+        <label class="f">主机内存（GiB）<span class="hint">KV 页池和循环状态池共用这一个预算，按“状态池占比”自动分（和 SGLang 只设一个 --hicache-size 一致）</span>
+          <input type="number" id="l2" min="0.1" step="any"></label>
+        <label class="f">GPU 显存（GiB）<span class="hint">0 = 不模拟 GPU 层。填了就把显存按 SGLang 的方式分给 KV 池和循环状态池</span>
+          <input type="number" id="gpu" min="0" step="any" placeholder="0"></label>
+      </div>
+      <label class="f" style="margin-top:6px">3FS 大小（GiB，用逗号隔开，会逐个对比）
+        <input type="text" id="l3" style="width:100%"></label>
+      <div class="chips" style="margin-top:6px" id="l3chips"></div>
+    </div>
+    <div>
+      <div class="row">
+        <label class="f">写入策略
+          <select id="wp"><option value="write_through">write_through（每次访问都写）</option>
+          <option value="write_through_selective">write_through_selective（第 2 次访问才写）</option>
+          <option value="write_back">write_back（从主机淘汰时才写）</option></select></label>
+        <label class="f">主机淘汰策略
+          <select id="l2e"><option value="lru">LRU（真实行为）</option>
+          <option value="fifo">FIFO（先进先出）</option>
+          <option value="optimal">OPT（理想上界，已知未来）</option></select></label>
+        <label class="f">3FS 淘汰策略
+          <select id="l3e"><option value="lru">LRU（真实行为）</option>
+          <option value="fifo">FIFO（先进先出）</option>
+          <option value="optimal">OPT（理想上界，已知未来）</option></select></label>
+      </div>
+      <div class="row">
+        <label class="f">预取门槛（token）<span class="hint">3FS 里命中的前缀短于它就不去取</span>
+          <input type="number" id="pre" value="256" min="0"></label>
+          <label class="f chk"><input type="checkbox" id="noPartial"> 预取必须整段放下（buffer 模式行为；不勾则按非 buffer 模式部分预取）</label>
+        <label class="f">预热比例（0 = 不预热）<span class="hint">前 X% 的请求只负责把缓存填满、不计入命中率；0 = 所有请求都计入</span>
+          <input type="number" id="warm" value="0.5" min="0" max="0.95" step="0.1"></label>
+        <label class="f">3FS 状态文件大小（GiB）<span class="hint">留空=同 KV 文件（真实实现如此）</span>
+          <input type="number" id="l3s" min="0" step="any" placeholder="同 KV"></label>
+      </div>
+      <details><summary>更多设置（一般不用动）</summary>
+        <div class="row">
+          <label class="f">检查点级别<select id="lvl"><option value="2">2（默认）</option><option value="3">3（加间隔检查点）</option></select></label>
+          <label class="f">每路径状态上限<input type="number" id="cap" value="1" min="-1"></label>
+        </div>
+        <div class="row">
+          <label class="f">主机预取占比（0~1）<span class="hint">单次预取最多占主机 KV 池的多少，0=不限制。默认 0.5 对应 SGLang prefetch_capacity_limit</span>
+            <input type="number" id="hpf" value="0.5" min="0" max="1" step="0.1"></label>
+          <label class="f">状态池占比（0~1）<span class="hint">主机预算里划给循环状态池的比例，其余放 KV 页；默认 0.5</span>
+            <input type="number" id="l2share" value="0.5" min="0" max="0.95" step="0.05"></label>
+          <label class="f">同一波并发数<span class="hint">可填一串对比（如 1,8,32）：最大的当主配置，其余画进"并发对比"图。它只控制"同一时刻同时到达几个请求"，这些请求互相看不到对方刚写的缓存；和日志里会话的交错顺序是两件事</span>
+            <input type="text" id="conc" value="1" placeholder="1 或 1,8,32"></label>
+          <label class="f">调度策略<span class="hint">并发&gt;1 才有效：FCFS=先来先服务（保守地板）；LPM=SGLang 默认，优先放行前缀命中最深的等待请求，能把并发损失抢回来一部分</span>
+            <select id="schp"><option value="fcfs">FCFS（先来先服务）</option><option value="lpm">LPM（最长前缀优先）</option></select></label>
+          <label class="f">显存可用比例<span class="hint">显存中分给 KV+状态 池的比例（扣掉权重/激活/cuda graph，--mem-fraction-static 的角色）</span>
+            <input type="number" id="gpumf" value="0.85" min="0.1" max="1" step="0.05"></label>
+          <label class="f">状态池占显存比<span class="hint">mamba_full_memory_ratio：状态池拿 比例/(1+比例)，其余给 KV token</span>
+            <input type="number" id="gpumr" value="1" min="0.05" max="20" step="0.25"></label>
+          <label class="f chk"><input type="checkbox" id="prot">假设 3FS 保护前缀（真实 3FS 不是，仅作对比）</label>
+        </div>
+      </details>
+    </div>
+  </div>
+  <label class="f chk"><input type="checkbox" id="quick" checked> 快速模式（只跑主扫描 + 上限，跳过写策略 / 检查点 / 普通 KV 对比）</label>
+  <div class="row"><button class="btn pri" id="run">运行模拟</button><span class="hint" id="runhint"></span></div>
+  <div id="msg2"></div>
+</section>
+
+<!-- ============ 3 ============ -->
+<section class="card" id="s3" style="display:none">
+  <h2>③ 结果</h2>
+  <div id="prog" style="display:none"><div class="prog"><i id="bar"></i></div><div class="hint" id="pmsg"></div></div>
+  <div id="msg3"></div>
+  <div class="row" id="resbar" style="display:none">
+    <a class="btn" id="dl" href="#">下载为单文件 HTML</a>
+    <span class="hint">下载的文件不需要后端，双击就能看，可以发给别人。</span>
+  </div>
+  <iframe id="frame" title="结果"></iframe>
+</section>
+
+</div>
+<script>
+"use strict";
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt=n=>Number(n).toLocaleString("en-US");
+let ST=null, SEL=null, JOB=null, poll=null;
+let autoL2=true, autoL3=true;
+
+async function api(path, body){
+  const opt = body===undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)};
+  let r;
+  try{ r = await fetch(path, opt); }catch(e){ throw new Error("连不上后端。请确认运行 webapp.py 的窗口还开着。"); }
+  const j = await r.json().catch(()=>({error:"后端返回了无法解析的内容"}));
+  if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
+  return j;
+}
+const show=(id,kind,html)=>{ $(id).innerHTML = html? `<div class="msg ${kind}">${html}</div>`:"" };
+function step(n){ [1,2,3].forEach(i=>{ const b=$("#sb"+i); b.classList.toggle("on",i===n); b.classList.toggle("done",i<n); }); }
+
+/* ---------------- state / trace list ---------------- */
+async function refresh(keepSel=true){
+  ST = await api("/api/state");
+  initGenerator();
+  const prev = keepSel && SEL ? SEL : null;
+  if(!ST.traces.find(t=>t.id===prev)) SEL = ST.traces.length? ST.traces[ST.traces.length-1].id : null; else SEL = prev;
+  renderTraces(); renderPublic(); renderModels();
+  $("#s2").style.display = SEL? "":"none";
+  if(SEL) applySuggestion(); 
+}
+function renderTraces(){
+  const el=$("#traces");
+  if(!ST.traces.length){ el.innerHTML=`<div class="hint" style="padding:6px 2px">还没有日志。点下面“下载公开日志”，或上传你自己的。</div>`; return; }
+  el.innerHTML = ST.traces.map(t=>`
+    <label class="tr ${t.id===SEL?"sel":""}" data-id="${t.id}">
+      <input type="radio" name="tr" ${t.id===SEL?"checked":""}>
+      <div><div class="nm">${esc(t.name)}</div>
+      <div class="meta">${fmt(t.requests)} 个请求 · ${fmt(t.uniqueBlocks)} 个不同块 · 每块 ${t.blockSize} token · 平均输入 ${fmt(t.avgInput)} token · ${t.sizeKB>1024?(t.sizeKB/1024).toFixed(1)+" MB":t.sizeKB+" KB"}${t.note?" · "+esc(t.note):""}</div></div>
+      <span class="sp"></span><span class="tag">${esc(t.source.startsWith("public")?"公开":t.source.startsWith("convert")?"已转换":t.source==="generated"?"合成":"上传")}</span>
+      <button class="btn sm del" data-del="${t.id}">删除</button>
+    </label>`).join("");
+  $$("#traces .tr").forEach(r=>r.onclick=e=>{ if(e.target.dataset.del) return; SEL=r.dataset.id; renderTraces(); applySuggestion(); $("#s2").style.display=""; });
+  $$("#traces [data-del]").forEach(b=>b.onclick=async e=>{ e.preventDefault(); e.stopPropagation(); if(!confirm("删除这份日志？")) return; await api("/api/trace/delete",{id:b.dataset.del}); if(SEL===b.dataset.del) SEL=null; refresh(false); });
+}
+function renderPublic(){
+  const have = new Set(ST.traces.map(t=>t.source));
+  $("#pubrow").innerHTML = ST.public.filter(p=>!have.has("public:"+p.name)).map(p=>`<button class="btn" data-pub="${p.name}">下载公开日志：${esc(p.label)}</button>`).join("");
+  $$("#pubrow [data-pub]").forEach(b=>b.onclick=async()=>{
+    b.disabled=true; b.textContent="下载中…（约 4MB）"; show("#msg1","","");
+    try{ const r=await api("/api/trace/download",{name:b.dataset.pub}); SEL=r.trace.id; await refresh(); show("#msg1","ok","已下载。"+(r.trace.note?esc(r.trace.note):"")); }
+    catch(e){ show("#msg1","err",esc(e.message)); b.disabled=false; b.textContent="重试下载"; }
+  });
+}
+function renderModels(){
+  const m=$("#model"); if(m.options.length) return;
+  ST.models.forEach(x=>m.insertAdjacentHTML("beforeend",`<option value="${x.id}">${esc(x.label)}</option>`));
+  m.value = ST.models.find(x=>x.id==="kimi-k3")? "kimi-k3": ST.models[0].id;
+}
+
+/* ---------------- suggestions ---------------- */
+const nice=x=>2**Math.max(0,Math.round(Math.log2(Math.max(x,1))));
+async function applySuggestion(force=false){
+  const t=ST.traces.find(x=>x.id===SEL); if(!t) return;
+  let s;
+  try{ s=await api("/api/suggest",{trace:SEL,model:$("#model").value,kvPrecision:$("#kvp").value,statePrecision:$("#stp").value}); }
+  catch(e){ $("#sugg").innerHTML="容量建议失败："+esc(e.message); return; }
+  const l2=s.l2Gib, l3=s.l3Gib;
+  if(force || autoL2) $("#l2").value=l2;
+  if(force || autoL3) $("#l3").value=l3.join(", ");
+  $("#sugg").innerHTML = `这份日志里所有不同的块全部存下，约需 <b>${fmt(Math.round(s.footprintGib))} GiB</b> 的 KV（一页 ${(s.pageBytes/2**20).toFixed(1)} MiB，${s.stateBytes>0 ? "一份循环状态 "+(s.stateBytes/2**20).toFixed(0)+" MiB" : "这个模型没有线性注意力状态，按普通 KV 模型算"}）。已建议：主机内存共 ${l2} GiB${s.stateBytes>0 ? "（按“状态池占比”分给状态池）" : ""}，3FS 对比 ${l3.join("、")} GiB。 <button class="btn sm" id="applySug" type="button">用建议值</button>`;
+  $("#l3chips").innerHTML = [l3.join(", "), [l3[0],l3[l3.length-1]].join(", "), "64, 256, 1024, 4096"].map(v=>`<span class="chip" data-v="${v}">${v}</span>`).join("");
+  $$("#l3chips .chip").forEach(c=>c.onclick=()=>{ autoL3=false; $("#l3").value=c.dataset.v; });
+  const apply=$("#applySug"); if(apply) apply.onclick=()=>{ autoL2=false; autoL3=false; applySuggestion(true); };
+}
+["#model","#kvp","#stp"].forEach(id=>$(id).addEventListener("change",()=>{ if(SEL) applySuggestion(); }));
+$("#l2").addEventListener("input",()=>{ autoL2=false; });
+$("#l3").addEventListener("input",()=>{ autoL3=false; });
+
+/* ---------------- upload ---------------- */
+const HINT={ "hash_ids":"每行一个 JSON，含 hash_ids 和 input_length。没写 block_size 时会自动判断；判断不出来会提示你手填。",
+  "sglang-log":"服务启动时要加：--log-requests --log-requests-level 3 --log-requests-format json（级别 2 会截断长提示词，那些行会被丢弃并提醒）。",
+  "chat":"每行 {\"messages\":[{\"role\":..,\"content\":..}]} 或 {\"prompt\":\"…\"}，可带 timestamp。",
+  "text":"每行一个完整提示词。" };
+function kindChanged(){ const k=$("#kind").value; $("#kindhint").textContent=HINT[k]; $("#tokwrap").style.display = k==="hash_ids"?"none":""; if(k!=="hash_ids" && !$("#bs").value) $("#bs").placeholder="默认 64"; else $("#bs").placeholder="自动"; }
+$("#kind").onchange=kindChanged; kindChanged();
+const drop=$("#drop"), fin=$("#file");
+drop.onclick=()=>fin.click();
+["dragover","dragenter"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add("over")}));
+["dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove("over")}));
+drop.addEventListener("drop",e=>{ if(e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); });
+fin.onchange=()=>{ if(fin.files[0]) upload(fin.files[0]); fin.value=""; };
+async function upload(f){
+  show("#msg1","info",`上传并解析 ${esc(f.name)}（${(f.size/1048576).toFixed(1)} MB）…大文件需要一会儿。`);
+  const fd=new FormData(); fd.append("kind",$("#kind").value); fd.append("block_size",$("#bs").value||""); fd.append("tokenizer",$("#tok").value||"");
+  fd.append("file",f,f.name);
+  try{
+    const r=await fetch("/api/trace/upload",{method:"POST",body:fd}); const j=await r.json();
+    if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
+    SEL=j.trace.id; await refresh();
+    show("#msg1", j.warnings&&j.warnings.length?"warn":"ok", "已导入。"+(j.warnings||[]).map(w=>"<br>• "+esc(w)).join(""));
+  }catch(e){ show("#msg1","err",esc(e.message)+(String(e.message).includes("block_size")?"<br>请在上面“每块 token 数”里填一个数字再上传。":"")); }
+}
+
+/* ---------------- generator ---------------- */
+const GEN_FIELDS=["requests","block_size","system_tokens","new_input_tokens","reply_tokens","avg_input_tokens","target_repeat_rate","turns_mean","oneshot_fraction",
+  "oneshot_tokens","system_variants","max_context_tokens","retry_fraction","edit_fraction","seed",
+  "duration_s","concurrent_sessions"];
+function initGenerator(){
+  const sel=$("#gpreset"); if(sel.options.length) return;
+  ST.genPresets.forEach(p=>sel.insertAdjacentHTML("beforeend",`<option value="${p.id}">${esc(p.label)}</option>`));
+  sel.insertAdjacentHTML("beforeend",`<option value="">自定义（不套用预设）</option>`);
+  sel.onchange=()=>fillGen(sel.value);
+  fillGen("agent");
+}
+// 每个业务类型用不到的参数就不展示（值仍然来自预设/默认值，照常生效）
+const GEN_HIDDEN={
+  "rag":["edit_fraction"],                                                   // 检索问答基本不改历史消息
+  "batch":["turns_mean","retry_fraction","edit_fraction"],                   // 批量离线：没有轮次和重试
+  "macro":["turns_mean","new_input_tokens","retry_fraction","edit_fraction","system_variants"],
+                                                                             // 宏观模拟：轮数由重复率反推，输入形状靠校准
+};
+function applyGenVisibility(preset){
+  const hide=new Set(GEN_HIDDEN[preset]||[]);
+  GEN_FIELDS.forEach(k=>{ const inp=$("#g_"+k); if(inp) inp.closest("label").style.display=hide.has(k)?"none":""; });
+}
+function fillGen(preset){
+  const d=ST.genDefaults, p=(ST.genPresets.find(x=>x.id===preset)||{params:{}}).params;
+  const keepReq=$("#g_requests").value, keepBs=$("#g_block_size").value, keepSeed=$("#g_seed").value;
+  GEN_FIELDS.forEach(k=>{ const v=(k in p)?p[k]:d[k]; $("#g_"+k).value=v; });
+  if(keepReq) $("#g_requests").value=keepReq; if(keepBs) $("#g_block_size").value=keepBs; if(keepSeed) $("#g_seed").value=keepSeed;   // 换预设不覆盖你已填的规模
+  applyGenVisibility(preset);
+  $("#gensum").textContent="";
+}
+$("#gengo").onclick=async()=>{
+  show("#msgg","","");
+  const body={}; for(const k of GEN_FIELDS){ const v=$("#g_"+k).value; if(v==="") return show("#msgg","err","“"+k+"”不能为空"); body[k]=Number(v); }
+  if(!(body.requests>=1)) return show("#msgg","err","请求数至少为 1。");
+  if(!(body.block_size>=1)) return show("#msgg","err","块大小至少为 1 token。");
+  const btn=$("#gengo"); btn.disabled=true; btn.textContent="生成中…"; $("#gensum").textContent="";
+  try{
+    body.preset=$("#gpreset").value;                       // 预设里不在表单上的参数（思考间隔/并发会话数等）由服务端按预设补上
+    const r=await api("/api/trace/generate",body);
+    SEL=r.trace.id; await refresh();
+    const s=r.stats;
+    $("#gensum").innerHTML=`已生成：${fmt(s.requests)} 个请求，平均输入 ${fmt(s.avgInput)} / 平均输出 ${fmt(s.avgOutput)} token，重复率 ${(s.repeatRate*100).toFixed(0)}%（越高越容易命中缓存）`;
+    show("#msgg","ok","已生成并选中，往下设置缓存后点“运行模拟”。<br><span class='hint'>注意：这是按你给的数字编出来的数据，结论只对“和这些数字相似”的业务成立。</span>");
+  }catch(e){ show("#msgg","err",esc(e.message)); }
+  finally{ btn.disabled=false; btn.textContent="生成日志"; }
+};
+
+/* ---------------- run ---------------- */
+$("#run").onclick=async()=>{
+  show("#msg2","",""); show("#msg3","","");
+  const l3=$("#l3").value.split(/[,，\s]+/).filter(Boolean).map(Number);
+  if(!l3.length || l3.some(x=>!(x>0))) return show("#msg2","err","3FS 大小请填正数，用逗号隔开，例如 64, 256, 1024");
+  const l2=+$("#l2").value, l2share=+$("#l2share").value;
+  if(!(l2>0)) return show("#msg2","err","主机内存必须大于 0。HiCache 总是先落主机内存，再写 3FS。");
+  if(!(l2share>=0 && l2share<1)) return show("#msg2","err","状态池占比需要在 0 ~ 0.95 之间。");
+  const concs=$("#conc").value.split(/[,，\s]+/).filter(Boolean).map(Number);
+  if(concs.some(c=>!(c>=1))) return show("#msg2","err","并发数请填正整数，用逗号隔开，例如 1, 8, 32");
+  const body={trace:SEL,model:$("#model").value,kvPrecision:$("#kvp").value,statePrecision:$("#stp").value,l2Gib:l2,l2StateShare:l2share,l3Gib:l3,
+    gpuGib:+$("#gpu").value||0,memFraction:+$("#gpumf").value||0.85,mambaRatio:+$("#gpumr").value||1,
+    concurrentList:concs.length?concs:[1],
+    schedulePolicy:$("#schp").value,
+    writePolicy:$("#wp").value,l2Eviction:$("#l2e").value,l3Eviction:$("#l3e").value,
+    checkpointsLevel:+$("#lvl").value,maxStatesPerPath:+$("#cap").value,prefetchThreshold:+$("#pre").value,
+    warmupFraction:+$("#warm").value,hostPrefetchFraction:+$("#hpf").value,
+    l3StateGib:$("#l3s").value||null,protectPrefix:$("#prot").checked,quick:$("#quick").checked,
+    noPartialPrefetch:$("#noPartial").checked};
+  if(!(body.warmupFraction>=0 && body.warmupFraction<0.95)) return show("#msg2","err","预热比例需要在 0 ~ 0.95 之间。");
+  if(!(body.hostPrefetchFraction>=0 && body.hostPrefetchFraction<=1)) return show("#msg2","err","主机预取占比需要在 0 ~ 1 之间。");
+  $("#run").disabled=true; step(3); $("#s3").style.display=""; $("#frame").style.display="none"; $("#resbar").style.display="none";
+  $("#prog").style.display=""; $("#bar").style.width="2%"; $("#pmsg").textContent="提交任务 …";
+  $("#s3").scrollIntoView({behavior:"smooth"});
+  try{
+    const {job}=await api("/api/run",body); JOB=job;
+    poll=setInterval(async()=>{
+      try{
+        const j=await api("/api/job/"+job);
+        $("#bar").style.width=Math.max(2,j.progress||0)+"%"; $("#pmsg").textContent=(j.message||"")+"  "+Math.round(j.progress||0)+"%";
+        if(j.status==="done"){ clearInterval(poll); finish(j.result); }
+        else if(j.status==="error"){ clearInterval(poll); fail(j.error + (j.trace ? "\n\n" + j.trace.slice(-1500) : "")); }
+      }catch(e){ clearInterval(poll); fail(e.message); }
+    },700);
+  }catch(e){ fail(e.message); }
+};
+function fail(msg){ $("#run").disabled=false; $("#prog").style.display="none"; show("#msg3","err","运行失败："+esc(msg).replace(/\n/g,"<br>")); }
+async function finish(result){
+  $("#run").disabled=false; $("#prog").style.display="none";
+  try{
+    const r=await fetch("/api/job/"+JOB+"/report.html");
+    if(!r.ok) throw new Error("取结果失败 HTTP "+r.status);
+    showFrame(await r.text());
+  }catch(e){ show("#msg3","err",esc(e.message)); }
+  $("#dl").href="/api/job/"+JOB+"/report.html"; $("#resbar").style.display="";
+}
+function showFrame(html){
+  const f=$("#frame"); f.style.display="block"; f.srcdoc=html;
+  f.onload=()=>{ try{ f.style.height=(f.contentDocument.documentElement.scrollHeight+20)+"px"; }catch(e){} };
+}
+step(1);
+refresh().catch(e=>show("#msg1","err",esc(e.message)));
+</script>
+</body>
+</html>

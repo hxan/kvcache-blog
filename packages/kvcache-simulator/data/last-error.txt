@@ -1,0 +1,8 @@
+2026-12-04 20:25:10
+{"trace": "cc-weka-062126-40m-il", "model": "glm-5.4", "kvPrecision": "bf16_fp16", "statePrecision": "", "l2Gib": 12, "l2StateShare": 0.5, "l3Gib": [10, 20, 30], "gpuGib": 26, "memFraction": 0.85, "mambaRatio": 1, "concurrentList": [1, 8, 32], "schedulePolicy": "fcfs", "writePolicy": "write_through", "l2Eviction": "lru", "l3Eviction": "lru", "checkpointsLevel": 2, "maxStatesPerPath": 1, "prefetchThreshold": 256, "warmupFraction": 0, "hostPrefetchFraction": 0.5, "l3StateGib": null, "protectPrefix": false, "quick": false}
+
+Traceback (most recent call last):
+  File "C:\Users\wwxq\obs\kvcache-blog\packages\kvcache-simulator\webapp.py", line 400, in run_job
+    r = results[index[("conc", c, g)]][0]
+                ~~~~~^^^^^^^^^^^^^^^^
+KeyError: ('conc', 1, 10.0)

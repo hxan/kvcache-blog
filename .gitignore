@@ -1,0 +1,18 @@
+# IDEs
+.idea/
+
+# Hugo
+resources/
+# Hugo's cache rule above must not hide the simulator package's bundled files
+!packages/kvcache-simulator/src/kvcache_sim/resources/
+public/
+jsconfig.json
+hugo_stats.json
+
+# WASM build cache
+wasm/kvcache-sim/target/
+
+# Local Hugo server
+.hugo_cache/
+server.log
+server.err.log

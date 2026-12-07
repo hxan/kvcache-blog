@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KV 缓存命中率扫描（单层）</title>
+<style>
+  :root { color-scheme: light; --line:#d8dee9; --ink:#1d2433; --muted:#65708a; --accent:#2f6df6; --bg:#f6f8fb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.55 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:18px 26px; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:19px; margin:0; }
+  header .sub { color:var(--muted); }
+  header a { margin-left:auto; color:var(--accent); text-decoration:none; }
+  main { max-width:1080px; margin:22px auto 60px; padding:0 20px; display:grid; gap:18px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px 20px; box-shadow:0 1px 3px rgba(16,24,40,.04); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px 18px; }
+  label.f { display:flex; flex-direction:column; gap:5px; font-weight:600; }
+  label.f span.hint { font-weight:400; color:var(--muted); font-size:12px; }
+  input,select { font:inherit; padding:8px 9px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); }
+  .row { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:16px; }
+  button { font:inherit; font-weight:600; padding:9px 20px; border-radius:9px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.55; cursor:not-allowed; }
+  button.ghost { background:#fff; color:var(--accent); border-color:#b9cdf7; }
+  .logbox { margin:12px 0 0; padding:10px 12px; background:#0f1724; color:#c9d6ea; border-radius:8px; max-height:220px; overflow:auto; font:12px/1.55 ui-monospace,Consolas,monospace; white-space:pre-wrap; }
+  .checks { display:flex; gap:16px; align-items:center; }
+  .checks label { display:flex; gap:6px; align-items:center; font-weight:500; }
+  .bar { height:9px; background:#e7ecf6; border-radius:99px; overflow:hidden; margin-top:12px; }
+  .bar > i { display:block; height:100%; width:0; background:linear-gradient(90deg,#2f6df6,#57b6ff); transition:width .35s; }
+  .status { margin-top:9px; color:var(--muted); min-height:22px; }
+  .status.err { color:#c0392b; white-space:pre-wrap; }
+  .chips { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+  .chip { background:#eef3ff; border:1px solid #d6e2ff; color:#26457f; border-radius:99px; padding:4px 12px; font-size:12.5px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th,td { padding:8px 10px; border-bottom:1px solid #edf0f6; text-align:right; }
+  th:first-child, td:first-child { text-align:left; }
+  thead th { color:var(--muted); font-weight:600; font-size:12.5px; }
+  .empty { color:var(--muted); padding:8px 0; }
+  svg { width:100%; height:auto; display:block; }
+  .note { color:var(--muted); font-size:12.5px; margin-top:10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>KV 缓存命中率扫描（单层）</h1>
+  <span class="sub">选日志 → 填预算 → 后端自动跑完并返回曲线</span>
+  <a href="/">← K3 + 3FS 模拟器</a>
+</header>
+
+<main>
+  <section class="card">
+    <div class="grid">
+      <label class="f">请求日志
+        <select id="trace"></select>
+      </label>
+      <label class="f">模型
+        <select id="model"></select>
+      </label>
+      <label class="f">KV 精度
+        <select id="kvp">
+          <option value="">模型默认</option>
+          <option value="bf16_fp16">BF16 / FP16</option>
+          <option value="fp8_int8">FP8 / INT8</option>
+          <option value="fp4_int4">FP4 / INT4</option>
+        </select>
+      </label>
+      <label class="f">KV 预算（GiB，逗号分隔）
+        <input id="budgets" value="1,4,16,64,256,1024">
+      </label>
+      <label class="f">预热比例
+        <span class="hint">前 N 比例的请求只预热，不计命中率</span>
+        <input id="warm" type="number" value="0.5" min="0" max="0.94" step="0.05">
+      </label>
+      <label class="f">淘汰策略
+        <span class="checks">
+          <label><input type="checkbox" id="p_lru" checked> LRU</label>
+          <label><input type="checkbox" id="p_opt" checked> OPTIMAL</label>
+          <label><input type="checkbox" id="p_fifo"> FIFO</label>
+        </span>
+      </label>
+    </div>
+    <div class="row">
+      <button id="run">开始扫描</button>
+      <button id="quick" class="ghost" type="button">快速预设（1,4,16 × LRU）</button>
+      <span id="hint" class="note"></span>
+    </div>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="status" id="status">准备就绪</div>
+    <pre id="log" class="logbox" hidden></pre>
+  </section>
+
+  <section class="card" id="resultCard" hidden>
+    <div class="chips" id="chips"></div>
+    <div id="table"></div>
+    <svg id="chart" viewBox="0 0 820 320" role="img" aria-label="命中率曲线"></svg>
+    <p class="note">测量窗口为最后 50% 请求；缓存到窗口开始仍未填满的预算点会被省略。加速比是理想 prefill 上限 1/(1-命中率)。</p>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let state = null, timer = null, startedAt = 0;
+
+function fmt(n, digits = 0) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return "—";
+  return Number(n).toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+}
+function pct(x) { return (100 * Number(x || 0)).toFixed(1) + "%"; }
+function speedup(x) { return (x >= 99 ? ">100" : Number(x).toFixed(2)) + "x"; }
+
+async function boot() {
+  state = await (await fetch("/api/state")).json();
+  const preferred = (state.traces || []).filter(t => /062126|cc-weka/i.test((t.id || "") + " " + (t.name || "")));
+  const traces = preferred.length ? preferred : (state.traces || []);
+  $("trace").innerHTML = traces.map(t => {
+    const blocks = t.totalBlocks ? ` · ${fmt(t.totalBlocks)} blocks` : "";
+    return `<option value="${t.id}">${t.name}${blocks}</option>`;
+  }).join("");
+  const full = traces.find(t => /256k(?!.*sample)/.test(t.id || "") && !/40m|sample/.test(t.id || ""));
+  if (full) $("trace").value = full.id;
+  $("model").innerHTML = (state.models || []).map(m => `<option value="${m.id}">${m.label}</option>`).join("");
+  $("model").value = "kimi-k3";
+  $("hint").textContent = "首次建树约 2~3 分钟（落盘复用）；之后 12 个组合约 1 分钟（C++）；相同配置秒回缓存。";
+}
+
+function policies() {
+  const out = [];
+  if ($("p_lru").checked) out.push("lru");
+  if ($("p_opt").checked) out.push("optimal");
+  if ($("p_fifo").checked) out.push("fifo");
+  return out;
+}
+
+async function run() {
+  const pol = policies();
+  if (!pol.length) { setStatus("至少选一种淘汰策略", true); return; }
+  $("run").disabled = true;
+  $("resultCard").hidden = true;
+  $("log").hidden = true;
+  $("log").textContent = "";
+  startedAt = Date.now();
+  setStatus("提交任务…");
+  tick();
+  try {
+    const resp = await fetch("/api/sweep/run", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        trace: $("trace").value,
+        model: $("model").value,
+        kvPrecision: $("kvp").value,
+        budgets: $("budgets").value,
+        policies: pol,
+        warmupFraction: Number($("warm").value),
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || "提交失败");
+    poll(data.job);
+  } catch (e) {
+    $("run").disabled = false;
+    setStatus(String(e.message || e), true);
+  }
+}
+
+function tick() {
+  $("hint").textContent = `已运行 ${Math.round((Date.now() - startedAt) / 1000)} 秒`;
+}
+
+function poll(job) {
+  clearInterval(timer);
+  timer = setInterval(async () => {
+    tick();
+    const resp = await fetch(`/api/sweep/job/${job}`);
+    const data = await resp.json();
+    if (!resp.ok) { clearInterval(timer); $("run").disabled = false; setStatus(data.error || "查询失败", true); return; }
+    if (data.logs && data.logs.length) {
+      $("log").hidden = false;
+      $("log").textContent = data.logs.map(l => `${l.t} +${l.e}s  ${l.m}`).join("\n");
+      $("log").scrollTop = $("log").scrollHeight;
+    }
+    if (data.progress !== undefined) $("bar").style.width = data.progress + "%";
+    if (data.status === "running") { setStatus(data.message || "运行中…"); return; }
+    clearInterval(timer);
+    $("run").disabled = false;
+    if (data.status === "error") { setStatus(data.error || "运行失败", true); return; }
+    setStatus(`完成，用时 ${Math.round((Date.now() - startedAt) / 1000)} 秒`);
+    render(data.result);
+  }, 800);
+}
+
+function setStatus(text, isErr = false) {
+  $("status").textContent = text;
+  $("status").className = "status" + (isErr ? " err" : "");
+}
+
+function render(res) {
+  if (!res) return;
+  $("resultCard").hidden = false;
+  const m = res.metadata, pol = res.policies || [];
+  $("chips").innerHTML = [
+    `${m.modelLabel} · ${m.precisionLabel}`,
+    `${fmt(m.requestCount)} 请求`,
+    `${fmt(m.uniqueBlocks)} 唯一块`,
+    `${fmt(m.bytesPerToken)} B/token`,
+    `block = ${m.blockSize} token`,
+    `命中率上限 ${pct(res.hitRateCeiling)}`,
+    `测量 token ${fmt(m.totalMeasuredTokens)}`,
+  ].map(x => `<span class="chip">${x}</span>`).join("");
+
+  const head = `<tr><th>KV 预算</th><th>cache blocks</th>${pol.map(p => `<th>${p.toUpperCase()}</th><th>${p.toUpperCase()} 加速</th>`).join("")}</tr>`;
+  const body = (res.points || []).map(pt => {
+    const cells = pol.map(p => {
+      const r = pt.results[p];
+      return `<td>${r ? pct(r.hitRate) : "—"}</td><td>${r ? speedup(r.idealPrefillSpeedup) : "—"}</td>`;
+    }).join("");
+    return `<tr><td>${fmt(pt.gib)} GiB</td><td>${fmt(pt.cacheBlocks)}</td>${cells}</tr>`;
+  }).join("");
+  $("table").innerHTML = res.points && res.points.length
+    ? `<table><thead>${head}</thead><tbody>${body}</tbody></table>`
+    : `<p class="empty">没有可显示的点：所有预算都在测量窗口前没被填满。</p>`;
+  drawChart(res);
+}
+
+function drawChart(res) {
+  const svg = $("chart");
+  const pts = res.points || [], pol = res.policies || [];
+  const W = 820, H = 320, L = 58, R = 18, T = 18, B = 46;
+  const colors = { lru: "#2f6df6", optimal: "#7b4dff", fifo: "#12a594" };
+  if (!pts.length) { svg.innerHTML = ""; return; }
+  const gs = pts.map(p => Number(p.gib));
+  const lo = Math.min(...gs), hi = Math.max(...gs);
+  const lx = (g) => lo === hi ? (L + W - R) / 2 : L + (Math.log2(g) - Math.log2(lo)) / (Math.log2(hi) - Math.log2(lo)) * (W - L - R);
+  const ly = (v) => T + (1 - Math.max(0, Math.min(1, v))) * (H - T - B);
+  let s = "";
+  for (let v = 0; v <= 100; v += 25) {
+    const y = ly(v / 100);
+    s += `<line x1="${L}" y1="${y}" x2="${W - R}" y2="${y}" stroke="#e9edf5"/>`;
+    s += `<text x="${L - 9}" y="${y + 4}" text-anchor="end" font-size="11" fill="#65708a">${v}%</text>`;
+  }
+  pts.forEach(p => {
+    s += `<text x="${lx(Number(p.gib))}" y="${H - B + 20}" text-anchor="middle" font-size="11" fill="#65708a">${fmt(p.gib)}G</text>`;
+  });
+  s += `<text x="${W / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#65708a">KV 预算（对数刻度）</text>`;
+  pol.forEach((name, i) => {
+    const path = pts.map((p, j) => {
+      const r = p.results[name];
+      return r ? `${j ? "L" : "M"}${lx(Number(p.gib)).toFixed(1)},${ly(r.hitRate).toFixed(1)}` : null;
+    }).filter(Boolean).join(" ");
+    s += `<path d="${path}" fill="none" stroke="${colors[name] || "#888"}" stroke-width="2.2"/>`;
+    pts.forEach(p => {
+      const r = p.results[name];
+      if (r) s += `<circle cx="${lx(Number(p.gib)).toFixed(1)}" cy="${ly(r.hitRate).toFixed(1)}" r="3.6" fill="${colors[name] || "#888"}"/>`;
+    });
+    const x = L + i * 120;
+    s += `<line x1="${x}" y1="${H - 24}" x2="${x + 22}" y2="${H - 24}" stroke="${colors[name] || "#888"}" stroke-width="2.2"/>`;
+    s += `<text x="${x + 28}" y="${H - 20}" font-size="11.5" fill="#1d2433">${name.toUpperCase()}</text>`;
+  });
+  svg.innerHTML = s;
+}
+
+$("run").addEventListener("click", run);
+$("quick").addEventListener("click", () => {
+  $("budgets").value = "1,4,16";
+  $("p_lru").checked = true;
+  $("p_opt").checked = false;
+  $("p_fifo").checked = false;
+  setStatus("已切换到快速预设：1,4,16 GiB，只跑 LRU");
+});
+boot().catch(e => setStatus(String(e), true));
+</script>
+</body>
+</html>
